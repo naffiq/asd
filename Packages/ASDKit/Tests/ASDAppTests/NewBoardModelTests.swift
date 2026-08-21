@@ -33,15 +33,78 @@ struct NewBoardModelTests {
 
     // MARK: - Where it starts
 
-    @Test("opens on the name step with the basic preset")
-    func startsOnName() async throws {
+    @Test("opens on the kind step, on a local board")
+    func startsOnKind() async throws {
         let h = try await Harness()
 
-        #expect(h.model.step == .name)
+        #expect(h.model.step == .kind)
+        #expect(h.model.kind == .local)
         #expect(h.model.preset == .basic)
         #expect(h.model.columns == BoardColumn.defaults)
         #expect(h.model.title.isEmpty)
-        #expect(!h.model.canAdvance, "there is nothing to name the board yet")
+        #expect(h.model.canAdvance, "the kind is already answered by its default")
+    }
+
+    // MARK: - Kind
+
+    @Test("a local board stays in this wizard")
+    func localStaysHere() async throws {
+        let h = try await Harness()
+
+        h.model.advance()
+
+        #expect(h.model.step == .name)
+        #expect(!h.model.isHandedOffToJira)
+    }
+
+    // A mirror's steps are Jira's — a site, a token, a query, a preview — and none of them are
+    // this wizard's. Past the kind step it stops asking and gets out of the way.
+    @Test("a Jira mirror is handed off once the kind is settled")
+    func jiraHandsOff() async throws {
+        let h = try await Harness()
+
+        h.model.select(kind: .jiraMirror)
+        #expect(!h.model.isHandedOffToJira, "the kind step is still this wizard's")
+
+        h.model.advance()
+        #expect(h.model.isHandedOffToJira)
+    }
+
+    @Test("going back from the handoff returns to the kind step")
+    func backOutOfHandoff() async throws {
+        let h = try await Harness()
+        h.model.select(kind: .jiraMirror)
+        h.model.advance()
+
+        h.model.goBack()
+
+        #expect(h.model.step == .kind)
+        #expect(!h.model.isHandedOffToJira)
+    }
+
+    @Test("switching back to local keeps the local answers")
+    func switchingBackKeepsAnswers() async throws {
+        let h = try await Harness()
+        h.model.title = "Work"
+        h.model.select(preset: .delegation)
+
+        h.model.select(kind: .jiraMirror)
+        h.model.select(kind: .local)
+
+        #expect(h.model.title == "Work")
+        #expect(h.model.columns == BoardPreset.delegation.columns)
+    }
+
+    // The mirror's board is created by the Jira wizard, from its query. Creating an empty local
+    // one here as well would leave a stray board behind every time.
+    @Test("a mirror is never created by this wizard")
+    func mirrorIsNotCreatedHere() async throws {
+        let h = try await Harness()
+        h.model.title = "Work"
+        h.model.select(kind: .jiraMirror)
+
+        #expect(await h.model.create() == nil)
+        #expect(try await h.boards.all().isEmpty)
     }
 
     @Test("loads the workspaces to choose from without preselecting one")
@@ -63,9 +126,10 @@ struct NewBoardModelTests {
 
     // MARK: - Navigation
 
-    @Test("a blank name holds the wizard on the first step", arguments: ["", "   ", "\n\t"])
+    @Test("a blank name holds the wizard on the name step", arguments: ["", "   ", "\n\t"])
     func blankNameBlocks(name: String) async throws {
         let h = try await Harness()
+        h.model.advance()
         h.model.title = name
 
         #expect(!h.model.canAdvance)
@@ -76,6 +140,7 @@ struct NewBoardModelTests {
     @Test("stepping forward and back keeps what was entered")
     func backKeepsEntries() async throws {
         let h = try await Harness()
+        h.model.advance()
         h.model.title = "Work"
 
         h.model.advance()
@@ -99,15 +164,23 @@ struct NewBoardModelTests {
 
         #expect(!h.model.canGoBack)
         h.model.goBack()
-        #expect(h.model.step == .name)
+        #expect(h.model.step == .kind)
     }
 
+    // Jumping ahead has to clear every step in between, not just the one being left — from the
+    // kind step, which is always satisfied, the name step is still in the way.
     @Test("a later step cannot be jumped to until the board has a name")
     func jumpNeedsName() async throws {
         let h = try await Harness()
 
         h.model.go(to: .workspace)
+        #expect(h.model.step == .kind)
+
+        h.model.go(to: .name)
         #expect(h.model.step == .name)
+
+        h.model.go(to: .workspace)
+        #expect(h.model.step == .name, "still nameless")
 
         h.model.title = "Work"
         h.model.go(to: .workspace)

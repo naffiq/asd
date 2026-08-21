@@ -11,11 +11,20 @@ import SwiftUI
 struct JiraWizardView: View {
     @State private var wizard: JiraConnectionWizard
     @State private var boardTitle = ""
+    /// Where Back goes from the first step. Set by whoever opened this — the new-board wizard
+    /// sends it back to its kind step, so choosing "Jira mirror" is not a one-way door.
+    let back: (() -> Void)?
     let dismiss: () -> Void
     let onCreated: (Board) -> Void
 
-    init(services: AppServices, dismiss: @escaping () -> Void, onCreated: @escaping (Board) -> Void) {
+    init(
+        services: AppServices,
+        back: (() -> Void)? = nil,
+        dismiss: @escaping () -> Void,
+        onCreated: @escaping (Board) -> Void
+    ) {
         _wizard = State(initialValue: services.makeJiraWizard())
+        self.back = back
         self.dismiss = dismiss
         self.onCreated = onCreated
     }
@@ -216,6 +225,8 @@ struct JiraWizardView: View {
         HStack {
             if wizard.step != .address {
                 Button("Back") { wizard.back() }
+            } else if let back {
+                Button("Back", action: back)
             }
             Spacer()
             Button("Cancel", role: .cancel, action: dismiss)

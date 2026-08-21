@@ -9,6 +9,7 @@ import SwiftUI
 /// changes the answer to the second, and a form cannot express that. Nothing is written until
 /// the last button, so cancelling at any point leaves no board behind.
 struct NewBoardSheet: View {
+    let services: AppServices
     let model: NewBoardModel
     let cancel: () -> Void
     let created: (Board) -> Void
@@ -17,6 +18,21 @@ struct NewBoardSheet: View {
     @FocusState private var isNameFocused: Bool
 
     var body: some View {
+        // A mirror's steps are Jira's, and they have their own wizard. Rather than reproduce it
+        // behind this chrome, the sheet hands itself over — Back on its first step comes here.
+        if model.isHandedOffToJira {
+            JiraWizardView(
+                services: services,
+                back: { model.goBack() },
+                dismiss: cancel,
+                onCreated: created
+            )
+        } else {
+            localBody
+        }
+    }
+
+    private var localBody: some View {
         VStack(spacing: 0) {
             header
 
@@ -24,6 +40,7 @@ struct NewBoardSheet: View {
 
             Group {
                 switch model.step {
+                case .kind: kindStep
                 case .name: nameStep
                 case .columns: columnsStep
                 case .workspace: workspaceStep
@@ -42,10 +59,14 @@ struct NewBoardSheet: View {
             Divider()
             footer
         }
-        .frame(width: 560, height: 540)
-        .task {
-            await model.load()
-            isNameFocused = true
+        // Matches the Jira wizard's frame: the sheet must not jump in size when the kind step
+        // hands it over.
+        .frame(width: 560, height: 600)
+        .task { await model.load() }
+        // The name field is no longer the first thing on screen, so focus follows the step
+        // rather than the sheet appearing.
+        .onChange(of: model.step) { _, step in
+            isNameFocused = step == .name
         }
     }
 
@@ -69,8 +90,9 @@ struct NewBoardSheet: View {
                         number: index + 1,
                         title: step.title,
                         state: chipState(for: step),
-                        // Going back is always allowed; going forward only once the step in the
-                        // way has what it asked for.
+                        // Going back is always allowed; going forward only once every step in
+                        // the way has what it asked for.
+                        isReachable: model.canReach(step),
                         select: { model.go(to: step) }
                     )
                 }
@@ -85,7 +107,36 @@ struct NewBoardSheet: View {
         return step < model.step ? .done : .upcoming
     }
 
-    // MARK: - Step 1: name and shape
+    // MARK: - Step 1: what kind of board
+
+    private var kindStep: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("What kind of board?").font(.headline)
+
+                KindRow(
+                    title: "Local board",
+                    summary: "Columns you choose. Tasks you create here and delegate to agents.",
+                    systemImage: "square.stack",
+                    isSelected: model.kind == .local,
+                    select: { model.select(kind: .local) }
+                )
+
+                KindRow(
+                    title: "Jira mirror",
+                    // Said here rather than discovered three steps in: read-only is the whole
+                    // shape of the thing, not a footnote.
+                    summary: "A read-only copy of a Jira query. Its cards and columns stay Jira's; you can still run agents on them.",
+                    systemImage: "arrow.triangle.merge",
+                    isSelected: model.kind == .jiraMirror,
+                    select: { model.select(kind: .jiraMirror) }
+                )
+            }
+            .padding(20)
+        }
+    }
+
+    // MARK: - Step 2: name and shape
 
     private var nameStep: some View {
         ScrollView {
@@ -129,7 +180,7 @@ struct NewBoardSheet: View {
         }
     }
 
-    // MARK: - Step 2: columns
+    // MARK: - Step 3: columns
 
     private var columnsStep: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -166,7 +217,7 @@ struct NewBoardSheet: View {
         }
     }
 
-    // MARK: - Step 3: where agents work
+    // MARK: - Step 4: where agents work
 
     private var workspaceStep: some View {
         ScrollView {
@@ -300,6 +351,7 @@ private struct StepChip: View {
     let number: Int
     let title: LocalizedStringKey
     let state: State
+    let isReachable: Bool
     let select: () -> Void
 
     var body: some View {
@@ -323,6 +375,9 @@ private struct StepChip: View {
             }
         }
         .buttonStyle(.plain)
+        // A chip that cannot be reached says so by being unclickable, rather than by looking
+        // clickable and doing nothing.
+        .disabled(!isReachable)
     }
 
     private var fill: some ShapeStyle {
@@ -330,6 +385,49 @@ private struct StepChip: View {
         case .done, .current: AnyShapeStyle(.tint)
         case .upcoming: AnyShapeStyle(.quaternary)
         }
+    }
+}
+
+// MARK: - Kind row
+
+private struct KindRow: View {
+    let title: LocalizedStringKey
+    let summary: LocalizedStringKey
+    let systemImage: String
+    let isSelected: Bool
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Image(systemName: systemImage).foregroundStyle(.secondary)
+                        Text(title).font(.body.weight(.medium))
+                    }
+                    Text(summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isSelected ? AnyShapeStyle(.tint.opacity(0.10)) : AnyShapeStyle(.clear))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -448,6 +546,7 @@ private struct DraftColumnRow: View {
 extension NewBoardModel.Step {
     var title: LocalizedStringKey {
         switch self {
+        case .kind: "Kind"
         case .name: "Name"
         case .columns: "Columns"
         case .workspace: "Workspace"

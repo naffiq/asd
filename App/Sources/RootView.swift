@@ -24,7 +24,6 @@ struct RootView: View {
     /// work: one is presented and the other silently ignored.
     @State private var prompt: NamePrompt?
     @State private var promptText = ""
-    @State private var isAddingJiraBoard = false
 
     /// The new-board wizard, alive only while its sheet is up.
     @State private var newBoard: NewBoardModel?
@@ -72,21 +71,10 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .asdCloseTabByPolicy)) { _ in
             closeTerminalByPolicy()
         }
-        .sheet(isPresented: $isAddingJiraBoard) {
-            JiraWizardView(
-                services: services,
-                dismiss: { isAddingJiraBoard = false },
-                // Gathered into the project in view, like any other new board: one that
-                // belongs to no project is one the sidebar cannot show.
-                onCreated: { board in
-                    Task { await project?.addBoard(board) }
-                    selection = .board(board.id)
-                }
-            )
-        }
         .sheet(isPresented: newBoardBinding) {
             if let newBoard {
                 NewBoardSheet(
+                    services: services,
                     model: newBoard,
                     cancel: { self.newBoard = nil },
                     created: adopt(newBoard:)
@@ -220,13 +208,6 @@ struct RootView: View {
                 .menuStyle(.borderlessButton)
                 .foregroundStyle(.secondary)
 
-                Button {
-                    isAddingJiraBoard = true
-                } label: {
-                    Label("Add Jira Board", systemImage: "arrow.triangle.merge")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
             }
 
             Button {

@@ -13,6 +13,7 @@ import Observation
 @MainActor
 public final class NewBoardModel {
     public enum Step: Int, CaseIterable, Comparable, Sendable {
+        case kind
         case name
         case columns
         case workspace
@@ -20,7 +21,10 @@ public final class NewBoardModel {
         public static func < (lhs: Step, rhs: Step) -> Bool { lhs.rawValue < rhs.rawValue }
     }
 
-    public private(set) var step: Step = .name
+    public private(set) var step: Step = .kind
+
+    /// What is being created. Only the kind step belongs to this wizard when it is a mirror.
+    public private(set) var kind: Board.Kind = .local
 
     /// Bound by the name field, so it is the one settable property here.
     public var title = ""
@@ -62,19 +66,38 @@ public final class NewBoardModel {
         }
     }
 
+    // MARK: - Kind
+
+    /// A mirror's steps are Jira's — a site, a token, a query, a preview — and this wizard asks
+    /// none of them. Once the kind is settled it steps aside and the Jira wizard takes over.
+    public var isHandedOffToJira: Bool {
+        kind == .jiraMirror && step > .kind
+    }
+
+    /// Switching kind leaves the local answers alone: someone who looks at the mirror path and
+    /// comes back should find the name they already typed still there.
+    public func select(kind: Board.Kind) {
+        self.kind = kind
+    }
+
     // MARK: - Navigation
 
     public var trimmedTitle: String {
         title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// A name is the only thing the wizard insists on; everything after it has a usable answer
-    /// already filled in.
-    public var canAdvance: Bool {
-        step > .name || !trimmedTitle.isEmpty
+    /// Whether this step has what it was asking for. A name is the only thing the wizard insists
+    /// on; every other step has a usable answer filled in already.
+    private func isSatisfied(_ step: Step) -> Bool {
+        switch step {
+        case .kind, .columns, .workspace: true
+        case .name: !trimmedTitle.isEmpty
+        }
     }
 
-    public var canGoBack: Bool { step > .name }
+    public var canAdvance: Bool { isSatisfied(step) }
+
+    public var canGoBack: Bool { step > .kind }
     public var isLastStep: Bool { step == Step.allCases.last }
 
     public func advance() {
@@ -87,10 +110,18 @@ public final class NewBoardModel {
         step = previous
     }
 
-    /// Clicking a step in the header. Going back is always allowed; going forward needs whatever
-    /// the steps in between were asking for.
+    /// Whether the header can jump straight there. Going back is always allowed; going forward
+    /// has to clear *every* step in between, not just the one being left — from the kind step,
+    /// which is always satisfied, the name step is still in the way.
+    public func canReach(_ target: Step) -> Bool {
+        guard target > step else { return true }
+        return Step.allCases
+            .filter { $0 >= step && $0 < target }
+            .allSatisfy(isSatisfied)
+    }
+
     public func go(to target: Step) {
-        guard target <= step || canAdvance else { return }
+        guard canReach(target) else { return }
         step = target
     }
 
@@ -151,6 +182,9 @@ public final class NewBoardModel {
         // A click and a ⌘-Return can overlap, and two boards named the same is a confusing way
         // to find that out.
         guard !isCreating else { return nil }
+        // A mirror's board is created by the Jira wizard, out of its query. Making an empty
+        // local one here as well would leave a stray board behind every time.
+        guard kind == .local else { return nil }
         let name = trimmedTitle
         guard !name.isEmpty else { return nil }
 
