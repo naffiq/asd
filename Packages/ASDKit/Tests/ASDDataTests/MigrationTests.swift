@@ -4,7 +4,7 @@ import Testing
 import ASDTestSupport
 @testable import ASDData
 
-@Suite("Schema migration v1")
+@Suite("Schema migrations")
 struct MigrationTests {
 
     @Test("creates every table the app depends on")
@@ -14,6 +14,7 @@ struct MigrationTests {
         let expected: Set<String> = [
             "board", "jira_connection", "task", "board_task",
             "workspace", "session", "session_event", "app_setting",
+            "project", "project_board", "note",
         ]
         #expect(expected.isSubset(of: tables), "missing: \(expected.subtracting(tables).sorted())")
     }
@@ -30,6 +31,8 @@ struct MigrationTests {
         #expect(indices.contains("idx_session_task"))
         #expect(indices.contains("idx_session_state"))
         #expect(indices.contains("idx_event_session"))
+        #expect(indices.contains("idx_note_project"))
+        #expect(indices.contains("idx_project_board_project"))
     }
 
     @Test("migrating an already-migrated database is a no-op")
@@ -48,6 +51,7 @@ struct MigrationTests {
         let db = try AppDatabase.inMemory()
         let applied = try db.reader.read { try AppDatabase.migrator.appliedIdentifiers($0) }
         #expect(applied.contains("v1"))
+        #expect(applied.contains("v3"))
         let complete = try db.reader.read { try AppDatabase.migrator.hasCompletedMigrations($0) }
         #expect(complete)
     }
@@ -162,6 +166,111 @@ struct MigrationTests {
         #expect(throws: DatabaseError.self) {
             try db.writer.write { database in
                 try Fixtures.insertConnection(database, id: "c2", site: "https://acme.atlassian.net")
+            }
+        }
+    }
+
+    // A project gathers boards the way a board gathers tasks: it references them, it does not
+    // own them. Deleting a project must therefore leave every board — and its cards — standing.
+    @Test("deleting a project unlinks its boards but does not delete them")
+    func deletingProjectKeepsBoards() throws {
+        let db = try AppDatabase.inMemory()
+        try db.writer.write { database in
+            try Fixtures.insertProject(database, id: "p1")
+            try Fixtures.insertBoard(database, id: "b1")
+            try database.execute(
+                sql: "INSERT INTO project_board (project_id, board_id, position) VALUES ('p1', 'b1', 0)")
+            try database.execute(sql: "DELETE FROM project WHERE id = 'p1'")
+        }
+        #expect(try db.reader.read { try Self.count(of: "board", in: $0) } == 1)
+        #expect(try db.reader.read { try Self.count(of: "project_board", in: $0) } == 0)
+    }
+
+    // The other direction: a board can be deleted while projects reference it, and only the
+    // membership rows go.
+    @Test("deleting a board leaves its projects intact")
+    func deletingBoardKeepsProjects() throws {
+        let db = try AppDatabase.inMemory()
+        try db.writer.write { database in
+            try Fixtures.insertProject(database, id: "p1")
+            try Fixtures.insertBoard(database, id: "b1")
+            try database.execute(
+                sql: "INSERT INTO project_board (project_id, board_id, position) VALUES ('p1', 'b1', 0)")
+            try database.execute(sql: "DELETE FROM board WHERE id = 'b1'")
+        }
+        #expect(try db.reader.read { try Self.count(of: "project", in: $0) } == 1)
+        #expect(try db.reader.read { try Self.count(of: "project_board", in: $0) } == 0)
+    }
+
+    @Test("the same board can be gathered by two projects")
+    func boardCanBeInSeveralProjects() throws {
+        let db = try AppDatabase.inMemory()
+        try db.writer.write { database in
+            try Fixtures.insertProject(database, id: "p1")
+            try Fixtures.insertProject(database, id: "p2", position: 1)
+            try Fixtures.insertBoard(database, id: "b1")
+            try database.execute(
+                sql: "INSERT INTO project_board (project_id, board_id, position) VALUES ('p1', 'b1', 0)")
+            try database.execute(
+                sql: "INSERT INTO project_board (project_id, board_id, position) VALUES ('p2', 'b1', 0)")
+        }
+        #expect(try db.reader.read { try Self.count(of: "project_board", in: $0) } == 2)
+    }
+
+    @Test("the same board twice in one project is rejected")
+    func duplicateBoardInProjectIsRejected() throws {
+        let db = try AppDatabase.inMemory()
+        try db.writer.write { database in
+            try Fixtures.insertProject(database, id: "p1")
+            try Fixtures.insertBoard(database, id: "b1")
+            try database.execute(
+                sql: "INSERT INTO project_board (project_id, board_id, position) VALUES ('p1', 'b1', 0)")
+        }
+        #expect(throws: DatabaseError.self) {
+            try db.writer.write { database in
+                try database.execute(
+                    sql: "INSERT INTO project_board (project_id, board_id, position) VALUES ('p1', 'b1', 1)")
+            }
+        }
+    }
+
+    // Notes *are* owned by their project, unlike boards. Deleting the project takes them, and
+    // deleting a note takes its whole subtree — which is why the UI has to say how many first.
+    @Test("deleting a project deletes its notes, nested ones included")
+    func deletingProjectCascadesNotes() throws {
+        let db = try AppDatabase.inMemory()
+        try db.writer.write { database in
+            try Fixtures.insertProject(database, id: "p1")
+            try Fixtures.insertNote(database, id: "n1", projectID: "p1")
+            try Fixtures.insertNote(database, id: "n1a", projectID: "p1", parentID: "n1")
+            try database.execute(sql: "DELETE FROM project WHERE id = 'p1'")
+        }
+        #expect(try db.reader.read { try Self.count(of: "note", in: $0) } == 0)
+    }
+
+    @Test("deleting a note takes the notes nested under it")
+    func deletingNoteCascadesSubtree() throws {
+        let db = try AppDatabase.inMemory()
+        try db.writer.write { database in
+            try Fixtures.insertProject(database, id: "p1")
+            try Fixtures.insertNote(database, id: "n1", projectID: "p1")
+            try Fixtures.insertNote(database, id: "n1a", projectID: "p1", parentID: "n1")
+            try Fixtures.insertNote(database, id: "n1a1", projectID: "p1", parentID: "n1a")
+            try Fixtures.insertNote(database, id: "n2", projectID: "p1", position: 1)
+            try database.execute(sql: "DELETE FROM note WHERE id = 'n1'")
+        }
+        let remaining = try db.reader.read { database in
+            try String.fetchSet(database, sql: "SELECT id FROM note")
+        }
+        #expect(remaining == ["n2"])
+    }
+
+    @Test("a note cannot belong to a project that is not there")
+    func noteRequiresItsProject() throws {
+        let db = try AppDatabase.inMemory()
+        #expect(throws: DatabaseError.self) {
+            try db.writer.write { database in
+                try Fixtures.insertNote(database, id: "n1", projectID: "ghost")
             }
         }
     }

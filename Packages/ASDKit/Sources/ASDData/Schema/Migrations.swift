@@ -8,7 +8,54 @@ extension AppDatabase {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1", migrate: Self.migrateV1)
         migrator.registerMigration("v2", migrate: Self.migrateV2)
+        migrator.registerMigration("v3", migrate: Self.migrateV3)
         return migrator
+    }
+
+    /// Projects gather boards and hold notes.
+    ///
+    /// A project owns its notes and merely *references* its boards — the same rule a board
+    /// follows with tasks. So `note` cascades from `project`, while `project_board` cascades
+    /// only the membership row and leaves the board itself standing.
+    private static func migrateV3(_ db: Database) throws {
+        try db.execute(sql: """
+            CREATE TABLE project (
+              id         TEXT PRIMARY KEY,
+              title      TEXT NOT NULL,
+              summary    TEXT,
+              position   INTEGER NOT NULL,
+              created_at DATETIME NOT NULL
+            )
+            """)
+
+        // Many-to-many, like board_task: one board can be relevant to several projects, and
+        // pinning it to one would force people to duplicate boards to model that.
+        try db.execute(sql: """
+            CREATE TABLE project_board (
+              project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+              board_id   TEXT NOT NULL REFERENCES board(id) ON DELETE CASCADE,
+              position   INTEGER,
+              PRIMARY KEY (project_id, board_id)
+            )
+            """)
+
+        // `parent_id` self-reference is what makes notes nestable. It cascades: deleting a note
+        // takes its subtree, which is why the UI must say how many notes that is before asking.
+        try db.execute(sql: """
+            CREATE TABLE note (
+              id         TEXT PRIMARY KEY,
+              project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+              parent_id  TEXT REFERENCES note(id) ON DELETE CASCADE,
+              title      TEXT NOT NULL,
+              body       TEXT,
+              position   INTEGER NOT NULL,
+              created_at DATETIME NOT NULL,
+              updated_at DATETIME NOT NULL
+            )
+            """)
+
+        try db.execute(sql: "CREATE INDEX idx_project_board_project ON project_board(project_id, position)")
+        try db.execute(sql: "CREATE INDEX idx_note_project ON note(project_id, parent_id, position)")
     }
 
     /// Columns move from a single global setting to a property of each board, so two boards can

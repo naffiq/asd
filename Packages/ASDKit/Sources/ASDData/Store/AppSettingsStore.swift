@@ -15,6 +15,9 @@ public struct SettingKey: RawRepresentable, Sendable, Hashable {
     public static let defaultWorkspaceID = SettingKey(rawValue: "default_workspace_id")
     /// `ask | background | kill` — what closing a terminal tab does (spec §7).
     public static let onTabClose = SettingKey(rawValue: "on_tab_close")
+    /// The project the whole window is scoped to. Absent means the unscoped view — every board,
+    /// no notes.
+    public static let selectedProjectID = SettingKey(rawValue: "selected_project_id")
     /// Whether the launch dialog's "start working immediately" box is ticked by default.
     public static let startWorkingImmediately = SettingKey(rawValue: "start_working_immediately")
 }
@@ -84,6 +87,14 @@ public struct AppSettingsStore: Sendable {
 
     public func setDefaultWorkspaceID(_ id: String?) async throws {
         try await set(id, for: .defaultWorkspaceID)
+    }
+
+    public func selectedProjectID() async throws -> String? {
+        try await string(for: .selectedProjectID)
+    }
+
+    public func setSelectedProjectID(_ id: String?) async throws {
+        try await set(id, for: .selectedProjectID)
     }
 
     public func tabClosePolicy() async throws -> TabClosePolicy {
