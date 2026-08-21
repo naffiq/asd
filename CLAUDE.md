@@ -13,11 +13,17 @@ rules and the traps that are easy to fall into by accident.
 | **M0** skeleton, SQLite + migrations, onboarding checks | done |
 | **M1** local boards, tasks, workspaces, working-directory resolution | done |
 | **M2** `SessionHost` (tmux), `ClaudeCodeAdapter`, worktrees, terminal tab | done |
-| **M3** HookReceiver, `session_event`, real session states | next |
+| **M3** HookReceiver, `session_event`, real session states | done |
 | **M4** background sessions, kill ladder, All Sessions panel, Reconciler | done |
-| **M5** Jira connections, mirror boards, read-only sync | planned |
+| **M5** Jira connections, mirror boards, read-only sync | done |
 | **M6** PromptBuilder, cost, notifications, menu bar, transcript import | planned |
 | **M7** GitLab (self-hosted) | after the prototype |
+
+Projects sit alongside this list: schema `v3`, `ProjectStore`/`NoteStore`,
+`ProjectScopeModel`/`ProjectModel`, and `App/Sources/Projects`. A project is the window's scope —
+the switcher above the sidebar picks it, and the sidebar then shows that project's boards, its
+nested notes and its terminals. There is **always** one: `ProjectScopeModel` creates
+`My Project` when the database has none, and always ends up with a selection.
 
 Work milestone by milestone; each one ends with a green suite, a build, and a manual check
 agreed with the user before the next begins.
@@ -28,8 +34,8 @@ agreed with the user before the next begins.
    The terminal view runs the *attach* command the host produced; it never starts an agent.
    Closing a tab detaches, it does not stop anything.
 2. **Session state is never derived from the terminal screen.** No ANSI parsing, ever — not for
-   status, not for cost. State comes from hooks (M3) and the transcript (M6). The host reporting
-   "this session exists" is evidence from the host, not from the screen, and is allowed.
+   status, not for cost. State comes from hooks (`HookRouter`) and the transcript (M6). The host
+   reporting "this session exists" is evidence from the host, not from the screen, and is allowed.
 3. **The process registry is always assumed stale** and is reconciled against reality.
    `SessionReconciler` runs on launch, every 15 seconds, on wake from sleep, and the moment a
    terminal's attach process ends. A session that lost its process becomes `resumable`, never
@@ -43,6 +49,7 @@ App/            SwiftUI views only. No logic, no construction. Owns SwiftTerm.
         ├── ASDData     GRDB: schema, migrations, records, stores
         ├── ASDAgent    everything that knows Claude Code's CLI
         ├── ASDHost     everything that knows tmux
+        ├── ASDJira     everything that knows Jira's REST API
         └── ASDCore     value types and the seams
 ```
 
@@ -52,6 +59,7 @@ depends on `ASDData`.
 - **Claude Code flags live only in `ASDAgent/ClaudeCodeCLI.swift`** (spec §13.10). A `--flag`
   string anywhere else is a bug.
 - **tmux arguments live only in `ASDHost/TmuxSessionHost.swift`.** Same rule.
+- **Jira endpoints live only in `ASDJira`.** The sync engine sees `JiraAPI`, never a URL.
 - **View models go in `ASDApp`**, not in `App/`, so behaviour is testable without launching the
   app. A view that contains a decision is a view model that has not been written yet.
 - **SwiftTerm is declared in `project.yml`, not in `Package.swift`** — keeping AppKit out of the
@@ -138,9 +146,6 @@ not an error. Treating it as one makes the reconciler declare every session dead
 **SwiftUI: two `.alert` modifiers on one view do not both work.** One is presented and the other
 silently ignored. Use a single enum-driven prompt.
 
-**SwiftUI: the same goes for two `.sheet` modifiers on one view.** The new-board wizard hangs
-off the sidebar rather than off the split view, where the close-tab sheet already lives.
-
 **SwiftUI: an alert clears its `isPresented` binding before the action runs.** Reading the state
 that the binding nils out gives `nil` and the button silently does nothing. Pass the value through
 `.alert(..., presenting:)`.
@@ -166,6 +171,49 @@ ladder failing to escalate. Wait for a readiness marker, never a fixed sleep.
 ended" screen once said "the agent is still running in the background" whether the user had
 detached or the agent had exited. Read the state; do not assume the common case.
 
+**`/rest/api/3/search` is gone from Jira Cloud** (410). Its replacement `/search/jql` uses a
+`nextPageToken` cursor, requires an explicit `fields` list, and no longer returns `total` — the
+preview's count comes from `/search/approximate-count`. Server/DC still speaks v2 with `startAt`.
+
+**An incremental JQL clause goes before `ORDER BY`, never appended.** `... ORDER BY created AND
+updated >= ...` is rejected by Jira, and only on boards that happen to be sorted — so it looks
+intermittent. `JQL.addingIncrementalClause` is the only way to build one.
+
+**A mirrored issue can match several boards.** Look it up by `(connection_id, external_key)`
+across the database, not within one board, or the second board's insert violates the unique
+index. Overlapping JQL is a supported setup (spec §4).
+
+**Not every `Notification` hook means the agent is waiting.** The CLI sends
+`agent_completed` and `auth_success` through the same event, and treating those as
+`waiting_input` is a standing false alarm on a finished session. Only the types in
+`HookEvent.waitingNotificationTypes` count.
+
+**Read-only means the *contents*, not the board.** A Jira mirror's tasks and columns are Jira's;
+its name, default workspace, JQL and deletion are the user's. `BoardModel` splits this into
+`canEditCards` / `canEditColumns` / `canEditSettings` — one flag for all three was wrong.
+
+**A contract test that reads a live file sees what the running app did to it.** The settings
+round-trip test has to clear the app's own entries first, or its baseline already contains what
+the round trip is meant to add.
+
+**A tree built from stored rows must never lose a row.** A note whose parent is missing, or one
+caught in a parent cycle, has to surface at the root: a row that exists but is drawn nowhere
+cannot be moved, renamed or deleted by the person who owns it. `Hierarchy.build` does this, and
+`NoteStore.move` refuses the reparent that would cause it in the first place.
+
+**A debounced write must let go of its own task handle before flushing.** The flush cancels the
+pending task; when the pending task *is* the caller, it cancels itself and the GRDB write it is
+awaiting fails with `CancellationError`. `ProjectModel.editBody` nils the handle first.
+
+**A message posted to a screen that does not exist yet is lost.** The sidebar's "Delete…" on a
+note navigates to that note and then asks — a `NotificationCenter` post raced the new screen's
+subscription and silently did nothing every so often. The request lives on the model
+(`notePendingDelete`) so the screen reads it whenever it appears.
+
+**`hashValue` is seeded per process.** Anything derived from it — a colour picked out of a
+palette, a bucket, an ordering — changes on every launch. `Accent.index` hashes with FNV-1a for
+exactly this reason; a project that changes colour when the app restarts is not an identity.
+
 **SwiftTerm exports its own `Color`.** Qualify `SwiftUI.Color` in any file that imports it.
 
 **`Foundation.Process` deadlocks on output over a pipe buffer** (~64 KB) if you wait for exit
@@ -177,8 +225,11 @@ an `ObservationHandle` so they can be cancelled from `deinit`.
 ## Things that must not regress
 
 - `~/.claude/settings.json` is merged into, never overwritten, and never touched when it fails to
-  parse (spec §13.4). The merge does not exist yet — it arrives in M3 and is the highest-risk
-  write in the project.
+  parse (spec §13.4). `HookSettingsMerger` is the only thing allowed to write it; its entries are
+  found by their `__asd` marker, never by URL, because the port changes every launch (§13.2).
+- The hook endpoint answers before it does anything with the event (§13.1). A slow response slows
+  the *agent*, on every tool call, in every session on the machine.
+- Hooks are uninstalled when the app quits, or every `claude` on the machine talks to a dead port.
 - Never use `~` as an agent's working directory (spec §13.13). When the chain resolves nothing the
   answer is `.needsUserChoice`, never a guess.
 - Never delete a worktree with uncommitted changes without explicit confirmation (spec §13.5).
@@ -187,12 +238,30 @@ an `ObservationHandle` so they can be cancelled from `deinit`.
   explicit "End Session" closes one. Every message about stopping has to say the conversation is
   kept, or people avoid the button.
 - `kill -9` is the last rung of `KillLadder`, never the first move.
+- There is always a project, and always a selected one. Nothing in the UI renders without one,
+  so `ProjectScopeModel.settle` creates one rather than showing an empty state.
+- Every board belongs to at least one project, or the sidebar can never show it again.
+  `ProjectStore.adoptOrphanBoards` runs at launch and after a delete; `removeBoard` throws
+  `wouldStrandBoard` on the last membership. Adoption is announced in the UI, never silent.
+- Changing project must never hide a running terminal. `ProjectModel.splitTerminals` keeps the
+  ones from elsewhere in their own section — a tab that disappears reads as an agent that died.
+- A project gathers boards, never owns them. Deleting a project unlinks its boards and leaves
+  them standing; it does own its notes, and those go with it. The prompt says both halves.
+- Deleting a note takes its whole subtree. The prompt has to say how many notes that is — a leaf
+  and a branch of twelve are very different deletions.
 - A board is a view onto tasks, never their owner. Deleting a board must not delete a task;
   deleting a task must not delete its sessions — sessions are the valuable history.
 - Every destructive action is preceded by a prompt that says what will and will not be lost.
-- Sessions are per-connection unique by `(connection_id, external_key)`; `PROJ-1` on two Jira
-  sites is two tasks (spec §13.12).
-- Migrations are append-only. `v1` and `v2` are frozen; add `v3`.
+- Tasks are per-connection unique by `(connection_id, external_key)`; `PROJ-1` on two Jira sites
+  is two tasks (spec §13.12).
+- An issue that drops out of a query gets `missing_since`; it is never deleted, because sessions
+  hang off it (spec §9). Only a *full* sync sweeps — an incremental one never asked about the
+  issues it did not fetch.
+- The API token lives in the Keychain and nowhere else: not in the row, not in a URL, not in a
+  log, not in `source_hint`.
+- A connection-level failure (revoked token, unreachable site) is recorded on the connection, not
+  repeated on every board that uses it.
+- Migrations are append-only. `v1`, `v2` and `v3` are frozen; add `v4`.
 - Mirrored boards are read-only end to end: edit affordances are **absent**, not disabled.
 
 ## Conventions

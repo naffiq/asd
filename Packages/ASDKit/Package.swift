@@ -27,9 +27,15 @@ let package = Package(
         // Background PTY hosting. tmux today, something else tomorrow.
         .target(name: "ASDHost", dependencies: ["ASDCore"]),
 
+        // Everything that knows Jira's REST API. Read-only in v1 (spec §9).
+        .target(name: "ASDJira", dependencies: ["ASDCore"]),
+
         // App-level wiring and view models. The only target that is allowed to know about
         // every other one; the SwiftUI layer above it holds views and nothing else.
-        .target(name: "ASDApp", dependencies: ["ASDCore", "ASDData", "ASDAgent", "ASDHost"]),
+        .target(
+            name: "ASDApp",
+            dependencies: ["ASDCore", "ASDData", "ASDAgent", "ASDHost", "ASDJira"]
+        ),
 
         // Fakes and fixtures shared by every test target.
         .target(
@@ -41,6 +47,7 @@ let package = Package(
         .testTarget(name: "ASDDataTests", dependencies: ["ASDData", "ASDTestSupport"]),
         .testTarget(name: "ASDAgentTests", dependencies: ["ASDAgent", "ASDTestSupport"]),
         .testTarget(name: "ASDHostTests", dependencies: ["ASDHost", "ASDTestSupport"]),
+        .testTarget(name: "ASDJiraTests", dependencies: ["ASDJira", "ASDTestSupport"]),
         .testTarget(name: "ASDAppTests", dependencies: ["ASDApp", "ASDTestSupport"]),
     ]
 )

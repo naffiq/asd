@@ -218,11 +218,45 @@ CREATE TABLE session_event (
   created_at DATETIME NOT NULL
 );
 
+-- Проект: объединяет несколько досок и хранит заметки.
+-- Доски проект НЕ владеет — только ссылается на них (как доска на задачи).
+-- Заметками владеет: удаление проекта удаляет их.
+CREATE TABLE project (
+  id         TEXT PRIMARY KEY,
+  title      TEXT NOT NULL,
+  summary    TEXT,
+  position   INTEGER NOT NULL,
+  created_at DATETIME NOT NULL
+);
+
+-- Одна доска может входить в несколько проектов.
+CREATE TABLE project_board (
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  board_id   TEXT NOT NULL REFERENCES board(id) ON DELETE CASCADE,
+  position   INTEGER,
+  PRIMARY KEY (project_id, board_id)
+);
+
+-- Заметки проекта. parent_id — вложенность произвольной глубины.
+-- Удаление заметки уносит всё поддерево, поэтому подтверждение обязано назвать число.
+CREATE TABLE note (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  parent_id  TEXT REFERENCES note(id) ON DELETE CASCADE,
+  title      TEXT NOT NULL,
+  body       TEXT,                      -- Markdown
+  position   INTEGER NOT NULL,          -- порядок среди соседей
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL
+);
+
 CREATE TABLE app_setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 CREATE INDEX idx_session_task ON session(task_id);
 CREATE INDEX idx_session_state ON session(state);
 CREATE INDEX idx_event_session ON session_event(session_id, id);
+CREATE INDEX idx_project_board_project ON project_board(project_id, position);
+CREATE INDEX idx_note_project ON note(project_id, parent_id, position);
 ```
 
 ---

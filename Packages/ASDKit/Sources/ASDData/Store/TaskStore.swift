@@ -20,6 +20,19 @@ public struct TaskStore: Sendable {
         try await database.reader.read { try Self.fetchTasks(onBoard: boardID, $0) }
     }
 
+    /// Finds a mirrored task by the key that is unique within its connection (spec §13.12).
+    ///
+    /// Deliberately not scoped to a board: overlapping JQL means one issue legitimately appears
+    /// on several boards, and each of them must find the *same* task rather than insert its own.
+    public func task(connectionID: String, externalKey: String) async throws -> TaskItem? {
+        try await database.reader.read { db in
+            try TaskItem
+                .filter(TaskItem.CodingKeys.connectionId == connectionID)
+                .filter(TaskItem.CodingKeys.externalKey == externalKey)
+                .fetchOne(db)
+        }
+    }
+
     public func boards(forTask taskID: String) async throws -> [Board] {
         try await database.reader.read { db in
             try Board
@@ -71,6 +84,18 @@ public struct TaskStore: Sendable {
             }
             return task
         }
+    }
+
+    /// Inserts an already-built task, for a mirror sync that has every field to hand.
+    @discardableResult
+    public func create(_ task: TaskItem, onBoard boardID: String?) async throws -> TaskItem {
+        try await database.writer.write { db in
+            try task.insert(db)
+            if let boardID {
+                try Self.link(taskID: task.id, boardID: boardID, db)
+            }
+        }
+        return task
     }
 
     public func update(_ task: TaskItem) async throws {

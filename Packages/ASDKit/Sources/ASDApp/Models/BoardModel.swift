@@ -101,7 +101,7 @@ public final class BoardModel {
     }
 
     public func tasks(in column: BoardColumn) -> [TaskItem] {
-        tasks.filter { $0.status == column.id }
+        tasks.filter { column.contains(status: $0.status) }
     }
 
     public func count(in column: BoardColumn) -> Int {
@@ -124,7 +124,7 @@ public final class BoardModel {
 
     public func rename(to title: String) async {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isEditable, !trimmed.isEmpty, trimmed != board.title else { return }
+        guard canEditSettings, !trimmed.isEmpty, trimmed != board.title else { return }
         var updated = board
         updated.title = trimmed
         await perform { try await boardsStore.update(updated) }
@@ -132,9 +132,29 @@ public final class BoardModel {
 
     /// The board's rung of the working-directory chain (spec §5).
     public func setDefaultWorkspace(_ workspaceID: String?) async {
-        guard isEditable, workspaceID != board.defaultWorkspaceId else { return }
+        guard canEditSettings, workspaceID != board.defaultWorkspaceId else { return }
         var updated = board
         updated.defaultWorkspaceId = workspaceID
+        await perform { try await boardsStore.update(updated) }
+    }
+
+    /// The query a mirror syncs. Editing it is how a board's contents are changed at all, since
+    /// the tasks themselves are Jira's.
+    public func setJQL(_ jql: String) async {
+        let trimmed = jql.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isMirror, !trimmed.isEmpty, trimmed != board.jql else { return }
+        var updated = board
+        updated.jql = trimmed
+        // The next sync has to be a full one: a different query means a different set of issues,
+        // and an incremental run would only ever add to the old one.
+        updated.lastSyncedAt = nil
+        await perform { try await boardsStore.update(updated) }
+    }
+
+    public func setSyncInterval(_ seconds: Int) async {
+        guard isMirror, seconds > 0, seconds != board.syncInterval else { return }
+        var updated = board
+        updated.syncInterval = seconds
         await perform { try await boardsStore.update(updated) }
     }
 
@@ -147,10 +167,29 @@ public final class BoardModel {
     /// How many tasks would be left without this board, for the confirmation prompt.
     public var taskCount: Int { tasks.count }
 
-    // MARK: - Cards
+    // MARK: - What can be edited
 
-    /// A mirrored board is read-only end to end (spec §9), so nothing here writes to one.
-    public var isEditable: Bool { !board.isReadOnly }
+    // Spec §9's read-only rule is about the *contents* of a mirror — its tasks come from Jira
+    // and its columns are Jira's own. The board itself is still the user's: what it is called,
+    // where its agents open, and what it syncs are all local decisions.
+
+    /// Cards cannot be added, moved or edited on a mirror: Jira owns them.
+    public var canEditCards: Bool { !board.isReadOnly }
+
+    /// Columns on a mirror come from the Jira board and are replaced on every full sync, so
+    /// editing them here would be undone without warning.
+    public var canEditColumns: Bool { !board.isReadOnly }
+
+    /// Name, default workspace, JQL and deletion are the user's, mirror or not.
+    public var canEditSettings: Bool { true }
+
+    /// Kept for the call sites that mean "can cards be edited".
+    public var isEditable: Bool { canEditCards }
+
+    /// Only a mirror has a query behind it.
+    public var isMirror: Bool { board.isReadOnly }
+
+    // MARK: - Cards
 
     @discardableResult
     public func addTask(title: String, to column: BoardColumn) async -> TaskItem? {
@@ -194,7 +233,7 @@ public final class BoardModel {
     @discardableResult
     public func addColumn(title: String) async -> BoardColumn? {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isEditable, !trimmed.isEmpty else { return nil }
+        guard canEditColumns, !trimmed.isEmpty else { return nil }
         return await perform { try await boardsStore.addColumn(title: trimmed, on: board.id) } ?? nil
     }
 
@@ -202,13 +241,13 @@ public final class BoardModel {
     /// it never changes, so renaming is purely cosmetic.
     public func renameColumn(_ column: BoardColumn, to title: String) async {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isEditable, !trimmed.isEmpty, trimmed != column.title else { return }
+        guard canEditColumns, !trimmed.isEmpty, trimmed != column.title else { return }
         await perform { try await boardsStore.renameColumn(column.id, to: trimmed, on: board.id) }
     }
 
     /// Reorders the columns. Cards keep their status, so nothing moves between columns.
     public func moveColumns(fromOffsets source: IndexSet, toOffset destination: Int) async {
-        guard isEditable else { return }
+        guard canEditColumns else { return }
         let ids = configuredColumns.moving(fromOffsets: source, toOffset: destination).map(\.id)
         await reorderColumns(ids: ids)
     }
@@ -216,14 +255,14 @@ public final class BoardModel {
     /// Reorders to exactly this sequence of ids. Unknown ids are ignored and columns the caller
     /// did not mention keep their relative order at the end.
     public func reorderColumns(ids: [String]) async {
-        guard isEditable else { return }
+        guard canEditColumns else { return }
         await perform { try await boardsStore.reorderColumns(ids: ids, on: board.id) }
     }
 
     /// True when the column can go without stranding any card — either it is empty, or there is
     /// somewhere else on this board to put its cards.
     public func canRemoveColumn(_ column: BoardColumn) -> Bool {
-        guard isEditable, configuredColumns.contains(where: { $0.id == column.id }) else {
+        guard canEditColumns, configuredColumns.contains(where: { $0.id == column.id }) else {
             return false
         }
         return configuredColumns.count > 1 || count(in: column) == 0
@@ -235,7 +274,7 @@ public final class BoardModel {
     /// leave them in a status nothing shows, and leaving them to be rescued by a synthesised
     /// column would quietly undo the deletion.
     public func removeColumn(_ column: BoardColumn, movingTasksTo destination: BoardColumn?) async {
-        guard isEditable else { return }
+        guard canEditColumns else { return }
         let cards = count(in: column)
         guard cards == 0 || destination != nil else {
             lastError = "\(cards) cards are in \u{201C}\(column.title)\u{201D}. Choose where to move them first."
@@ -255,7 +294,7 @@ public final class BoardModel {
 
     /// Puts the board back on the default column set.
     public func resetColumnsToDefaults() async {
-        guard isEditable else { return }
+        guard canEditColumns else { return }
         _ = await setColumns(nil)
     }
 

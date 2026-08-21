@@ -16,6 +16,8 @@ struct BoardView: View {
     @State private var composingIn: BoardColumn?
     @State private var draftTitle = ""
     @State private var isShowingSettings = false
+    @State private var isSyncing = false
+    @State private var syncOutcome: String?
     @State private var isInspectorPresented = false
 
     init(
@@ -61,14 +63,27 @@ struct BoardView: View {
         .background(.background.secondary)
         .navigationTitle(model.board.title)
         .toolbar {
-            if model.isEditable {
+            // Spec §9: a mirror is read-only, so it gets a sync button where a local board gets
+            // its editing controls — never a disabled version of them.
+            if model.board.isReadOnly {
                 Button {
-                    isShowingSettings = true
+                    Task { await sync() }
                 } label: {
-                    Label("Board Settings", systemImage: "slider.horizontal.3")
+                    Label("Sync Now", systemImage: "arrow.clockwise")
                 }
-                .help("Name, columns and deletion")
+                .disabled(isSyncing)
             }
+
+            // Open for a mirror too: its name, its default workspace and its query are the
+            // user's, even though its tasks and columns are Jira's.
+            Button {
+                isShowingSettings = true
+            } label: {
+                Label("Board Settings", systemImage: "slider.horizontal.3")
+            }
+            .help(model.isMirror
+                ? "Name, workspace, query and deletion"
+                : "Name, columns and deletion")
         }
         .sheet(isPresented: $isShowingSettings) {
             BoardSettingsView(
@@ -98,6 +113,18 @@ struct BoardView: View {
                 .inspectorColumnWidth(min: 300, ideal: 360, max: 520)
             }
         }
+        .safeAreaInset(edge: .top) {
+            // Spec §9: a sync failure is an unobtrusive indicator on the board, never a modal.
+            if let message = model.board.lastSyncError ?? syncOutcome {
+                Label(message, systemImage: model.board.lastSyncError == nil
+                    ? "checkmark.circle" : "exclamationmark.triangle")
+                    .font(.callout)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(model.board.lastSyncError == nil
+                        ? Color.green.opacity(0.10) : Color.orange.opacity(0.12))
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if let error = model.lastError {
                 Label(error, systemImage: "exclamationmark.triangle")
@@ -120,6 +147,15 @@ struct BoardView: View {
             guard let selected = selectedTask else { return }
             selectedTask = tasks.first { $0.id == selected.id }
         }
+    }
+
+    private func sync() async {
+        isSyncing = true
+        defer { isSyncing = false }
+        let outcome = await services.makeJiraSyncEngine().sync(board: model.board, full: false)
+        syncOutcome = outcome.isSuccess
+            ? "Synced: \(outcome.added) added, \(outcome.updated) updated."
+            : nil
     }
 
     private func addTask(to column: BoardColumn) async {

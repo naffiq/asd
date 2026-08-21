@@ -7,10 +7,31 @@ import Foundation
 public struct BoardColumn: Codable, Identifiable, Sendable, Equatable, Hashable {
     public var id: String
     public var title: String
+    /// Extra statuses this column stands for, beyond its own id.
+    ///
+    /// A Jira board column groups several statuses — "To Do" may hold both Backlog and Selected
+    /// — and a mirror that ignored the grouping would show a different board from the one the
+    /// user knows. Empty for a local board, where the column *is* the status.
+    public var statuses: [String]
 
-    public init(id: String, title: String) {
+    public init(id: String, title: String, statuses: [String] = []) {
         self.id = id
         self.title = title
+        self.statuses = statuses
+    }
+
+    /// Whether a task with this status belongs in this column.
+    public func contains(status: String?) -> Bool {
+        guard let status else { return false }
+        return status == id || statuses.contains(status)
+    }
+
+    /// Decoded leniently: columns stored before grouping existed have no `statuses` key.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        statuses = try container.decodeIfPresent([String].self, forKey: .statuses) ?? []
     }
 
     /// What a new install starts with.
@@ -52,7 +73,7 @@ extension Array where Element == BoardColumn {
     /// boards it happens whenever a column is deleted while tasks still sit in it.
     public func includingColumns(forStatuses statuses: [String?]) -> [BoardColumn] {
         var result = self
-        var known = Set(map(\.id))
+        var known = Set(flatMap { [$0.id] + $0.statuses })
         for status in statuses.compactMap({ $0 }) where !known.contains(status) {
             known.insert(status)
             result.append(BoardColumn(id: status, title: status))
