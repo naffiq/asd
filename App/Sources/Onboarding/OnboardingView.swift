@@ -5,11 +5,15 @@ import SwiftUI
 /// The setup checklist. Spec §10: every row states what it found and offers a way to fix it.
 struct OnboardingView: View {
     @Bindable var model: OnboardingModel
+    /// Shown here because the alternative — session states that silently never change — reads
+    /// as the app being broken rather than as the hooks not being installed.
+    let hooks: HookService
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                hookStatus
                 VStack(spacing: 0) {
                     ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
                         if index > 0 { Divider().padding(.leading, 44) }
@@ -35,6 +39,28 @@ struct OnboardingView: View {
                 Label("Re-check", systemImage: "arrow.clockwise")
             }
             .disabled(model.isChecking)
+        }
+    }
+
+    @ViewBuilder
+    private var hookStatus: some View {
+        switch hooks.status {
+        case .running(let endpoint):
+            Label("Session updates are arriving on \(endpoint.absoluteString)",
+                  systemImage: "antenna.radiowaves.left.and.right")
+                .font(.callout)
+                .foregroundStyle(.green)
+        case .notInstalled(let reason):
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Session updates are not being received.", systemImage: "antenna.radiowaves.left.and.right.slash")
+                    .foregroundStyle(.orange)
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        case .stopped:
+            EmptyView()
         }
     }
 

@@ -137,6 +137,18 @@ public struct Board: Codable, Identifiable, Sendable, Equatable,
     /// (spec §9 — "buttons must be absent, not disabled").
     public var isReadOnly: Bool { kind == .jiraMirror }
 
+    /// The Jira board this mirror was imported from, if any.
+    ///
+    /// Read back out of `source_hint` rather than kept in its own column: the hint is written
+    /// once at import and is the only record of how the JQL was arrived at.
+    public var importedJiraBoardID: Int? {
+        guard let sourceHint, let data = sourceHint.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["kind"] as? String == "board"
+        else { return nil }
+        return (json["id"] as? Int) ?? (json["id"] as? String).flatMap(Int.init)
+    }
+
     /// The columns to draw. An empty stored list would leave nowhere to put a card, so it falls
     /// back the same way a missing one does.
     public var effectiveColumns: [BoardColumn] {
@@ -468,6 +480,86 @@ public struct SessionEvent: Codable, Identifiable, Sendable, Equatable,
         case kind
         case name
         case payload
+        case createdAt = "created_at"
+    }
+}
+
+// MARK: - Jira connection
+
+/// A Jira account on a site.
+///
+/// Separate from `Board` on purpose (spec §9): several boards share one connection, so the token
+/// is asked for once, and a revoked token is a problem to fix in one place rather than N.
+public struct JiraConnection: Codable, Identifiable, Sendable, Equatable,
+                              FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "jira_connection"
+
+    public enum Status: String, Codable, Sendable {
+        case ok
+        case authFailed = "auth_failed"
+        case unreachable
+    }
+
+    public var id: String
+    /// Human name, so several connections on the same email can be told apart.
+    public var label: String
+    public var siteUrl: String
+    public var deployment: String
+    public var accountEmail: String
+    /// Points at the Keychain item. Never the token itself.
+    public var keychainRef: String
+    public var accountId: String?
+    public var displayName: String?
+    public var avatarUrl: String?
+    public var status: Status
+    public var lastCheckedAt: Date?
+    public var createdAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        label: String,
+        siteUrl: String,
+        deployment: String,
+        accountEmail: String,
+        keychainRef: String? = nil,
+        accountId: String? = nil,
+        displayName: String? = nil,
+        avatarUrl: String? = nil,
+        status: Status = .ok,
+        lastCheckedAt: Date? = nil,
+        createdAt: Date = .storableNow
+    ) {
+        self.id = id
+        self.label = label
+        self.siteUrl = siteUrl
+        self.deployment = deployment
+        self.accountEmail = accountEmail
+        self.keychainRef = keychainRef ?? id
+        self.accountId = accountId
+        self.displayName = displayName
+        self.avatarUrl = avatarUrl
+        self.status = status
+        self.lastCheckedAt = lastCheckedAt?.truncatedToStorablePrecision
+        self.createdAt = createdAt.truncatedToStorablePrecision
+    }
+
+    /// What the connections list shows: who you are signed in as.
+    public var accountDescription: String {
+        displayName.map { "\($0) · \(accountEmail)" } ?? accountEmail
+    }
+
+    public enum CodingKeys: String, CodingKey, ColumnExpression {
+        case id
+        case label
+        case siteUrl = "site_url"
+        case deployment
+        case accountEmail = "account_email"
+        case keychainRef = "keychain_ref"
+        case accountId = "account_id"
+        case displayName = "display_name"
+        case avatarUrl = "avatar_url"
+        case status
+        case lastCheckedAt = "last_checked_at"
         case createdAt = "created_at"
     }
 }

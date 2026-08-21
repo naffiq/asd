@@ -37,12 +37,30 @@ struct TaskDetailView: View {
 
     var body: some View {
         Form {
-            Section {
-                TextField("Title", text: $title, axis: .vertical)
-                    .font(.headline)
-                    .onSubmit { Task { await model.setTitle(title) } }
-                TextField("Description", text: $description, axis: .vertical)
-                    .lineLimit(3...10)
+            // Spec §9: a mirrored task is read-only end to end. The editing controls are absent,
+            // not disabled — a greyed-out field still invites the attempt.
+            if model.isEditable {
+                Section {
+                    TextField("Title", text: $title, axis: .vertical)
+                        .font(.headline)
+                        .onSubmit { Task { await model.setTitle(title) } }
+                    TextField("Description", text: $description, axis: .vertical)
+                        .lineLimit(3...10)
+                }
+            } else {
+                Section {
+                    Text(model.task.title).font(.headline)
+                    if let description = model.task.description, !description.isEmpty {
+                        Text(description).foregroundStyle(.secondary)
+                    }
+                    if let url = model.task.externalUrl.flatMap(URL.init(string:)) {
+                        Link("Open \(model.task.displayKey ?? "in Jira")", destination: url)
+                    }
+                } footer: {
+                    Text("Mirrored from Jira. Edit it there; this copy follows.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Where an agent would open") {
@@ -104,8 +122,12 @@ struct TaskDetailView: View {
                 }
             }
 
-            Section {
-                Button("Delete Task", role: .destructive) { isConfirmingDelete = true }
+            // A mirrored task is not the app's to delete: it belongs to Jira, and the next sync
+            // would bring it straight back.
+            if model.isEditable {
+                Section {
+                    Button("Delete Task", role: .destructive) { isConfirmingDelete = true }
+                }
             }
         }
         .formStyle(.grouped)

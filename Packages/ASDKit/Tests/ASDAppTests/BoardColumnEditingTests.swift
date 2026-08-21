@@ -419,3 +419,140 @@ func waitFor(
     }
     return condition()
 }
+
+@MainActor
+@Suite("What can be edited on a mirror")
+struct MirrorBoardEditingTests {
+
+    private struct Harness {
+        let database: AppDatabase
+        let boards: BoardStore
+        let tasks: TaskStore
+        let model: BoardModel
+
+        @MainActor
+        init(kind: Board.Kind = .jiraMirror, jql: String? = "project = PROJ") async throws {
+            let database = try AppDatabase.inMemory()
+            self.database = database
+            boards = BoardStore(database: database)
+            tasks = TaskStore(database: database)
+            var board = try await boards.create(title: "PROJ", kind: kind)
+            board.jql = jql
+            board.lastSyncedAt = Date(timeIntervalSince1970: 1_787_000_000)
+            try await boards.update(board)
+            model = BoardModel(
+                board: board,
+                tasks: tasks,
+                boards: boards,
+                workspaces: WorkspaceStore(database: database)
+            )
+            model.start()
+            _ = await waitFor { model.hasLoaded }
+        }
+
+        @MainActor
+        func reload() async throws -> Board { try await boards.board(id: model.board.id)! }
+    }
+
+    // Spec §9's read-only rule is about what Jira owns. The board's own name, where its agents
+    // open, and what it syncs are local decisions the user has to be able to make.
+    @Test("a mirror's settings are the user's, even though its contents are not")
+    func settingsAreEditable() async throws {
+        let h = try await Harness()
+
+        #expect(h.model.canEditSettings)
+        #expect(!h.model.canEditCards)
+        #expect(!h.model.canEditColumns)
+        #expect(h.model.isMirror)
+    }
+
+    @Test("a mirror can be renamed")
+    func canRename() async throws {
+        let h = try await Harness()
+
+        await h.model.rename(to: "Sprint Board")
+
+        #expect(await waitFor { h.model.board.title == "Sprint Board" })
+    }
+
+    // The board's rung of the working-directory chain (spec §5) applies to mirrored tasks just
+    // as much as to local ones — arguably more, since a Jira task rarely names a repository.
+    @Test("a mirror can be given a default workspace")
+    func canSetWorkspace() async throws {
+        let h = try await Harness()
+        // In the harness's own database: a foreign key to a workspace that lives somewhere else
+        // is not a workspace at all.
+        let workspace = Workspace(name: "API", repoPath: "/dev/api")
+        try await WorkspaceStore(database: h.database).create(workspace)
+
+        await h.model.setDefaultWorkspace(workspace.id)
+
+        #expect(await waitFor { h.model.board.defaultWorkspaceId == workspace.id })
+    }
+
+    @Test("the query can be changed, which is how a mirror's contents change at all")
+    func canEditJQL() async throws {
+        let h = try await Harness()
+
+        await h.model.setJQL("project = OTHER AND statusCategory != Done")
+
+        #expect(await waitFor { h.model.board.jql == "project = OTHER AND statusCategory != Done" })
+    }
+
+    // A different query means a different set of issues, and an incremental run would only ever
+    // add to the old one.
+    @Test("changing the query forces the next sync to re-read everything")
+    func queryChangeForcesFullSync() async throws {
+        let h = try await Harness()
+
+        await h.model.setJQL("project = OTHER")
+
+        #expect(await waitFor { h.model.board.lastSyncedAt == nil })
+    }
+
+    @Test("a blank query is refused rather than syncing nothing")
+    func blankQueryRefused() async throws {
+        let h = try await Harness()
+
+        await h.model.setJQL("   ")
+
+        #expect(h.model.board.jql == "project = PROJ")
+    }
+
+    @Test("the sync interval can be set")
+    func canSetSyncInterval() async throws {
+        let h = try await Harness()
+
+        await h.model.setSyncInterval(900)
+
+        #expect(await waitFor { h.model.board.syncInterval == 900 })
+    }
+
+    // Columns on a mirror are replaced on every full sync, so an edit here would be undone
+    // without warning. Better to not offer it.
+    @Test("a mirror's columns cannot be edited")
+    func columnsAreNotEditable() async throws {
+        let h = try await Harness()
+        let before = h.model.configuredColumns
+
+        #expect(await h.model.addColumn(title: "Extra") == nil)
+        await h.model.renameColumn(before[0], to: "Renamed")
+        await h.model.moveColumns(fromOffsets: IndexSet(integer: 0), toOffset: 2)
+        await h.model.removeColumn(before[0], movingTasksTo: before[1])
+        await h.model.resetColumnsToDefaults()
+
+        #expect(h.model.configuredColumns == before)
+    }
+
+    // A local board has no query behind it, so there is nothing to edit.
+    @Test("a local board has no query to change")
+    func localBoardHasNoQuery() async throws {
+        let h = try await Harness(kind: .local, jql: nil)
+
+        await h.model.setJQL("project = PROJ")
+
+        #expect(!h.model.isMirror)
+        #expect(h.model.board.jql == nil)
+        #expect(h.model.canEditColumns)
+    }
+}

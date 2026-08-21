@@ -2,6 +2,7 @@ import AppKit
 import ASDApp
 import ASDCore
 import ASDData
+import ASDJira
 import SwiftUI
 
 /// Sidebar plus content, the shape the app keeps from here on.
@@ -16,6 +17,7 @@ struct RootView: View {
     /// Naming a board — new or existing — goes through one prompt.
     @State private var prompt: BoardPrompt?
     @State private var promptText = ""
+    @State private var isAddingJiraBoard = false
 
     init(services: AppServices) {
         self.services = services
@@ -35,14 +37,31 @@ struct RootView: View {
             // Invariant §2.3: the registry is stale by default. This is what makes it true again
             // — on launch, then every 15 seconds.
             services.reconciler.start()
+            // Spec §13.2: the port is different every launch, so the settings entry is rewritten
+            // here rather than assumed to still be right.
+            await services.hooks.start()
             if onboarding == nil {
                 let model = services.makeOnboardingModel { NSWorkspace.shared.open($0) }
                 onboarding = model
                 await model.refresh()
             }
         }
+        // Leaving the hooks installed would point every `claude` on the machine at a port
+        // nothing is listening on, for as long as the app stays closed.
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+        ) { _ in
+            Task { await services.hooks.stop() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .asdCloseTabByPolicy)) { _ in
             closeTerminalByPolicy()
+        }
+        .sheet(isPresented: $isAddingJiraBoard) {
+            JiraWizardView(
+                services: services,
+                dismiss: { isAddingJiraBoard = false },
+                onCreated: { board in selection = .board(board.id) }
+            )
         }
         .sheet(isPresented: closePromptBinding) {
             if let session = terminals.pendingClose {
@@ -107,6 +126,14 @@ struct RootView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
+
+                Button {
+                    isAddingJiraBoard = true
+                } label: {
+                    Label("Add Jira Board", systemImage: "arrow.triangle.merge")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
             }
 
             if !terminals.tabs.isEmpty {
@@ -126,6 +153,8 @@ struct RootView: View {
                     .tag(SidebarItem.allSessions)
                 Label("Workspaces", systemImage: "folder.badge.gearshape")
                     .tag(SidebarItem.workspaces)
+                Label("Jira Connections", systemImage: "arrow.triangle.merge")
+                    .tag(SidebarItem.jiraConnections)
                 Label("Setup", systemImage: "checklist")
                     .tag(SidebarItem.setup)
             }
@@ -171,9 +200,12 @@ struct RootView: View {
         case .workspaces:
             WorkspacesView(services: services)
 
+        case .jiraConnections:
+            JiraConnectionsView(services: services)
+
         case .setup:
             if let onboarding {
-                OnboardingView(model: onboarding)
+                OnboardingView(model: onboarding, hooks: services.hooks)
             } else {
                 ProgressView()
             }
@@ -278,6 +310,7 @@ enum SidebarItem: Hashable {
     case terminal(String)
     case allSessions
     case workspaces
+    case jiraConnections
     case setup
 }
 

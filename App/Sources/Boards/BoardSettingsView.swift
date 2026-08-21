@@ -1,5 +1,6 @@
 import ASDApp
 import ASDCore
+import ASDData
 import SwiftUI
 
 /// Everything about a board in one place: its name, where its agents open, its columns, and
@@ -13,6 +14,7 @@ struct BoardSettingsView: View {
     let onDeleted: () -> Void
 
     @State private var name: String
+    @State private var jql: String
     @State private var newColumnTitle = ""
     @State private var columnToRemove: BoardColumn?
     @State private var isConfirmingReset = false
@@ -24,12 +26,14 @@ struct BoardSettingsView: View {
         self.dismiss = dismiss
         self.onDeleted = onDeleted
         _name = State(initialValue: model.board.title)
+        _jql = State(initialValue: model.board.jql ?? "")
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 boardSection
+                if model.isMirror { mirrorSection }
                 columnsSection
                 orphanSection
                 dangerSection
@@ -129,7 +133,72 @@ struct BoardSettingsView: View {
         }
     }
 
+    /// A mirror's own settings. Read-only applies to what Jira owns — the tasks and the columns
+    /// — not to what the board syncs or where its agents open.
+    private var mirrorSection: some View {
+        Section {
+            TextEditor(text: $jql)
+                .font(.callout.monospaced())
+                .frame(minHeight: 70)
+            Button("Apply Query") {
+                Task { await model.setJQL(jql) }
+            }
+            .disabled(jql.trimmingCharacters(in: .whitespaces) == (model.board.jql ?? ""))
+
+            Picker("Sync every", selection: syncIntervalBinding) {
+                Text("1 minute").tag(60)
+                Text("5 minutes").tag(300)
+                Text("15 minutes").tag(900)
+                Text("1 hour").tag(3600)
+            }
+
+            if let synced = model.board.lastSyncedAt {
+                LabeledContent("Last synced") { Text(synced, style: .relative) }
+            }
+            if let error = model.board.lastSyncError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .textSelection(.enabled)
+            }
+        } header: {
+            Text("Jira query")
+        } footer: {
+            Text("Changing the query re-reads the whole board on the next sync.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
     private var columnsSection: some View {
+        if model.isMirror {
+            mirroredColumnsSection
+        } else {
+            editableColumnsSection
+        }
+    }
+
+    /// A mirror's columns come from its Jira board and are replaced on every full sync, so
+    /// editing them here would be undone without warning. Shown, not offered.
+    private var mirroredColumnsSection: some View {
+        Section {
+            ForEach(model.configuredColumns) { column in
+                LabeledContent(column.title) {
+                    Text("^[\(model.count(in: column)) card](inflect: true)")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Columns")
+        } footer: {
+            Text("Taken from the Jira board, in its order. They are refreshed on every full sync.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var editableColumnsSection: some View {
         Section {
             ForEach(model.configuredColumns) { column in
                 ColumnRow(
@@ -194,6 +263,13 @@ struct BoardSettingsView: View {
     }
 
     // MARK: - Actions
+
+    private var syncIntervalBinding: Binding<Int> {
+        Binding(
+            get: { model.board.syncInterval },
+            set: { value in Task { await model.setSyncInterval(value) } }
+        )
+    }
 
     private var workspaceBinding: Binding<String?> {
         Binding(
