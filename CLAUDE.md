@@ -138,6 +138,9 @@ not an error. Treating it as one makes the reconciler declare every session dead
 **SwiftUI: two `.alert` modifiers on one view do not both work.** One is presented and the other
 silently ignored. Use a single enum-driven prompt.
 
+**SwiftUI: the same goes for two `.sheet` modifiers on one view.** The new-board wizard hangs
+off the sidebar rather than off the split view, where the close-tab sheet already lives.
+
 **SwiftUI: an alert clears its `isPresented` binding before the action runs.** Reading the state
 that the binding nils out gives `nil` and the button silently does nothing. Pass the value through
 `.alert(..., presenting:)`.

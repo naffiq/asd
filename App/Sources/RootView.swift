@@ -13,9 +13,8 @@ struct RootView: View {
     @State private var onboarding: OnboardingModel?
     @State private var selection: SidebarItem = .setup
 
-    /// Naming a board — new or existing — goes through one prompt.
-    @State private var prompt: BoardPrompt?
-    @State private var promptText = ""
+    /// The new-board wizard, alive only while its sheet is up.
+    @State private var newBoard: NewBoardModel?
 
     init(services: AppServices) {
         self.services = services
@@ -66,18 +65,6 @@ struct RootView: View {
         ) { _ in
             Task { await services.reconciler.reconcile() }
         }
-        // `presenting:` is not decoration. Dismissing an alert clears `isPresented`, which here
-        // sets `prompt` back to nil — so an action that reads `prompt` afterwards finds nothing
-        // and silently does nothing. The value handed to the closure is captured at presentation
-        // time and survives the dismissal.
-        .alert(prompt?.title ?? "", isPresented: isPrompting, presenting: prompt) { pending in
-            TextField("Name", text: $promptText)
-            Button("Cancel", role: .cancel) {}
-            Button(pending.confirmTitle) {
-                let text = promptText
-                Task { await commit(pending, text: text) }
-            }
-        }
     }
 
     // MARK: - Sidebar
@@ -100,8 +87,7 @@ struct RootView: View {
                         .selectionDisabled()
                 }
                 Button {
-                    promptText = ""
-                    prompt = .create
+                    newBoard = services.makeNewBoardModel()
                 } label: {
                     Label("New Board", systemImage: "plus")
                 }
@@ -131,6 +117,21 @@ struct RootView: View {
             }
         }
         .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+        // Deliberately on the sidebar rather than alongside the close-tab sheet on the split
+        // view: two sheet modifiers on one view are the same trap as two alerts — one presents
+        // and the other is silently ignored.
+        .sheet(isPresented: newBoardBinding) {
+            if let newBoard {
+                NewBoardSheet(
+                    model: newBoard,
+                    cancel: { self.newBoard = nil },
+                    created: { board in
+                        self.newBoard = nil
+                        selection = .board(board.id)
+                    }
+                )
+            }
+        }
     }
 
     // MARK: - Detail
@@ -192,10 +193,10 @@ struct RootView: View {
         )
     }
 
-    private var isPrompting: Binding<Bool> {
+    private var newBoardBinding: Binding<Bool> {
         Binding(
-            get: { prompt != nil },
-            set: { if !$0 { prompt = nil } }
+            get: { newBoard != nil },
+            set: { if !$0 { newBoard = nil } }
         )
     }
 
@@ -230,33 +231,6 @@ struct RootView: View {
         selection = terminals.activeSessionID.map(SidebarItem.terminal) ?? .setup
     }
 
-    private func commit(_ pending: BoardPrompt, text: String) async {
-        promptText = ""
-        switch pending {
-        case .create:
-            if let board = await boardList.create(title: text) {
-                selection = .board(board.id)
-            }
-        }
-    }
-
-}
-
-/// Only creating a board needs a prompt of its own; renaming happens in the board's settings.
-private enum BoardPrompt {
-    case create
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .create: "New Board"
-        }
-    }
-
-    var confirmTitle: LocalizedStringKey {
-        switch self {
-        case .create: "Create"
-        }
-    }
 }
 
 /// A board in the sidebar.

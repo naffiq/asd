@@ -41,11 +41,14 @@ public struct BoardStore: Sendable {
 
     // MARK: - Writes
 
+    /// Passing nil for `columns` means "the defaults", which is stored as nothing at all — a
+    /// board created that way follows `BoardColumn.defaults` when those change.
     @discardableResult
     public func create(
         title: String,
         kind: Board.Kind = .local,
-        defaultWorkspaceId: String? = nil
+        defaultWorkspaceId: String? = nil,
+        columns: [BoardColumn]? = nil
     ) async throws -> Board {
         try await database.writer.write { db in
             let nextPosition = try Int.fetchOne(
@@ -55,6 +58,7 @@ public struct BoardStore: Sendable {
                 title: title,
                 kind: kind,
                 defaultWorkspaceId: defaultWorkspaceId,
+                columns: columns,
                 position: nextPosition
             )
             try board.insert(db)

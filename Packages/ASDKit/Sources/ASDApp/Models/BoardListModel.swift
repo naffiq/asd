@@ -42,6 +42,11 @@ public final class BoardListModel {
         observation.cancel()
     }
 
+    /// Creates a bare board with the default columns and no workspace.
+    ///
+    /// The sidebar's "New Board" goes through `NewBoardModel` instead, which asks for the
+    /// columns and the workspace up front; this stays as the plain one-argument path.
+    ///
     /// Returns the new board so the caller can select it immediately.
     @discardableResult
     public func create(title: String) async -> Board? {
