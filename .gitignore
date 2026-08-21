@@ -1,0 +1,19 @@
+# Xcode / build
+*.xcodeproj/
+*.xcworkspace/
+!*.xcodeproj/project.yml
+DerivedData/
+.build/
+build/
+*.xcuserstate
+xcuserdata/
+
+# SwiftPM
+Packages/*/.build/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Local scratch
+/scratch/
