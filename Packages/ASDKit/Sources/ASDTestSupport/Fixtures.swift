@@ -54,6 +54,35 @@ public enum Fixtures {
         )
     }
 
+    public static func insertProject(
+        _ db: Database,
+        id: String,
+        title: String = "Project",
+        position: Int = 0
+    ) throws {
+        try db.execute(
+            sql: "INSERT INTO project (id, title, position, created_at) VALUES (?, ?, ?, ?)",
+            arguments: [id, title, position, referenceDate]
+        )
+    }
+
+    public static func insertNote(
+        _ db: Database,
+        id: String,
+        projectID: String,
+        parentID: String? = nil,
+        title: String = "Note",
+        position: Int = 0
+    ) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO note (id, project_id, parent_id, title, position, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+            arguments: [id, projectID, parentID, title, position, referenceDate, referenceDate]
+        )
+    }
+
     public static func insertTask(
         _ db: Database,
         id: String,

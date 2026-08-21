@@ -17,6 +17,8 @@ public final class AppServices {
     public let doctor: EnvironmentDoctor
 
     public let boards: BoardStore
+    public let projects: ProjectStore
+    public let notes: NoteStore
     public let tasks: TaskStore
     public let workspaces: WorkspaceStore
     public let settings: AppSettingsStore
@@ -40,6 +42,8 @@ public final class AppServices {
             checks: StandardChecks.all(locator: locator, runner: processRunner)
         )
         self.boards = BoardStore(database: database)
+        self.projects = ProjectStore(database: database)
+        self.notes = NoteStore(database: database)
         self.tasks = TaskStore(database: database)
         self.workspaces = WorkspaceStore(database: database)
         self.settings = AppSettingsStore(database: database)
@@ -63,6 +67,14 @@ public final class AppServices {
 
     public func makeBoardListModel() -> BoardListModel {
         BoardListModel(store: boards)
+    }
+
+    public func makeProjectScopeModel() -> ProjectScopeModel {
+        ProjectScopeModel(store: projects, settings: settings)
+    }
+
+    public func makeProjectModel(for project: Project) -> ProjectModel {
+        ProjectModel(project: project, projects: projects, notes: notes, boards: boards)
     }
 
     public func makeBoardModel(for board: Board) -> BoardModel {

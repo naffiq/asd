@@ -19,6 +19,12 @@ rules and the traps that are easy to fall into by accident.
 | **M6** PromptBuilder, cost, notifications, menu bar, transcript import | planned |
 | **M7** GitLab (self-hosted) | after the prototype |
 
+Projects sit alongside this list: schema `v3`, `ProjectStore`/`NoteStore`,
+`ProjectScopeModel`/`ProjectModel`, and `App/Sources/Projects`. A project is the window's scope —
+the switcher above the sidebar picks it, and the sidebar then shows that project's boards, its
+nested notes and its terminals. There is **always** one: `ProjectScopeModel` creates
+`My Project` when the database has none, and always ends up with a selection.
+
 Work milestone by milestone; each one ends with a green suite, a build, and a manual check
 agreed with the user before the next begins.
 
@@ -163,6 +169,24 @@ ladder failing to escalate. Wait for a readiness marker, never a fixed sleep.
 ended" screen once said "the agent is still running in the background" whether the user had
 detached or the agent had exited. Read the state; do not assume the common case.
 
+**A tree built from stored rows must never lose a row.** A note whose parent is missing, or one
+caught in a parent cycle, has to surface at the root: a row that exists but is drawn nowhere
+cannot be moved, renamed or deleted by the person who owns it. `Hierarchy.build` does this, and
+`NoteStore.move` refuses the reparent that would cause it in the first place.
+
+**A debounced write must let go of its own task handle before flushing.** The flush cancels the
+pending task; when the pending task *is* the caller, it cancels itself and the GRDB write it is
+awaiting fails with `CancellationError`. `ProjectModel.editBody` nils the handle first.
+
+**A message posted to a screen that does not exist yet is lost.** The sidebar's "Delete…" on a
+note navigates to that note and then asks — a `NotificationCenter` post raced the new screen's
+subscription and silently did nothing every so often. The request lives on the model
+(`notePendingDelete`) so the screen reads it whenever it appears.
+
+**`hashValue` is seeded per process.** Anything derived from it — a colour picked out of a
+palette, a bucket, an ordering — changes on every launch. `Accent.index` hashes with FNV-1a for
+exactly this reason; a project that changes colour when the app restarts is not an identity.
+
 **SwiftTerm exports its own `Color`.** Qualify `SwiftUI.Color` in any file that imports it.
 
 **`Foundation.Process` deadlocks on output over a pipe buffer** (~64 KB) if you wait for exit
@@ -184,12 +208,23 @@ an `ObservationHandle` so they can be cancelled from `deinit`.
   explicit "End Session" closes one. Every message about stopping has to say the conversation is
   kept, or people avoid the button.
 - `kill -9` is the last rung of `KillLadder`, never the first move.
+- There is always a project, and always a selected one. Nothing in the UI renders without one,
+  so `ProjectScopeModel.settle` creates one rather than showing an empty state.
+- Every board belongs to at least one project, or the sidebar can never show it again.
+  `ProjectStore.adoptOrphanBoards` runs at launch and after a delete; `removeBoard` throws
+  `wouldStrandBoard` on the last membership. Adoption is announced in the UI, never silent.
+- Changing project must never hide a running terminal. `ProjectModel.splitTerminals` keeps the
+  ones from elsewhere in their own section — a tab that disappears reads as an agent that died.
+- A project gathers boards, never owns them. Deleting a project unlinks its boards and leaves
+  them standing; it does own its notes, and those go with it. The prompt says both halves.
+- Deleting a note takes its whole subtree. The prompt has to say how many notes that is — a leaf
+  and a branch of twelve are very different deletions.
 - A board is a view onto tasks, never their owner. Deleting a board must not delete a task;
   deleting a task must not delete its sessions — sessions are the valuable history.
 - Every destructive action is preceded by a prompt that says what will and will not be lost.
 - Sessions are per-connection unique by `(connection_id, external_key)`; `PROJ-1` on two Jira
   sites is two tasks (spec §13.12).
-- Migrations are append-only. `v1` and `v2` are frozen; add `v3`.
+- Migrations are append-only. `v1`, `v2` and `v3` are frozen; add `v4`.
 - Mirrored boards are read-only end to end: edit affordances are **absent**, not disabled.
 
 ## Conventions
