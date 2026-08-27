@@ -40,8 +40,9 @@ public struct HookMergeResult: Sendable, Equatable {
 public struct HookSettingsMerger: Sendable {
     /// Marks an entry as this app's, so it can be found and removed without guessing.
     ///
-    /// Stored inside the entry rather than inferred from the URL: a port changes between
-    /// launches (§13.2), and matching on something that changes is how you end up with orphans.
+    /// Stored inside the entry rather than inferred from the port, which changes between
+    /// launches (§13.2) — matching on something that changes is how you end up with orphans.
+    /// It is not the only way an entry is recognised, though; see `isOurs`.
     public static let markerKey = "__asd"
     public static let markerValue = "dev.naffiq.asd"
 
@@ -186,8 +187,31 @@ public struct HookSettingsMerger: Sendable {
         return matchers
     }
 
+    /// Whether an entry is this app's.
+    ///
+    /// The marker is the intended answer, but it cannot be the only one: the settings file is
+    /// also Claude Code's own — it holds the theme, the effort level, the permissions — and
+    /// rewriting it round-trips the hooks through a schema that does not know `__asd` and drops
+    /// it. An entry that loses its marker becomes invisible to both `install` and `uninstall`:
+    /// nothing can replace it and nothing can remove it, so it stays in the file pointing at a
+    /// port that died with the app that wrote it, and every `claude` on the machine gets a
+    /// connection refused on every tool call. Observed in the wild, and they accumulate.
+    ///
+    /// So the endpoint answers as well. This is not the port matching §13.2 rules out — the port
+    /// is exactly the part that is ignored. The path is a constant this app serves and nothing
+    /// else does, which makes it as good a signature as the marker and one nobody can strip.
     private func isOurs(_ hook: [String: Any]) -> Bool {
-        hook[Self.markerKey] as? String == Self.markerValue
+        if hook[Self.markerKey] as? String == Self.markerValue { return true }
+        return isOurEndpoint(hook["url"] as? String)
+    }
+
+    /// A loopback URL on the receiver's path, whatever port it was left pointing at.
+    private func isOurEndpoint(_ urlString: String?) -> Bool {
+        guard let urlString, let url = URL(string: urlString) else { return false }
+        guard url.path == HookReceiver.path else { return false }
+        // Only ever loopback: the receiver never binds anywhere else, and an entry aimed at
+        // another host is somebody else's, whatever path it happens to use.
+        return ["127.0.0.1", "localhost", "::1"].contains(url.host ?? "")
     }
 
     // MARK: - Reading and writing

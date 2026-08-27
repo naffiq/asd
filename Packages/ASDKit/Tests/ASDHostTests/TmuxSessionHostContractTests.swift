@@ -209,4 +209,49 @@ struct TmuxSessionHostContractTests {
 
         #expect(try await sandbox.host.session(reference: reference) != nil)
     }
+
+    // The attach argv claims tmux accepts this declaration: that every feature name is one it
+    // knows — it rejects an unknown one outright — and that writing a high index adds to its own
+    // defaults instead of replacing them, which is what keeps clipboard, focus and title working.
+    @Test("tmux accepts the client feature declaration and keeps its own defaults")
+    func featureDeclarationIsAccepted() async throws {
+        let sandbox = Sandbox()
+        defer { Task { await sandbox.tearDown() } }
+        let tmux = try #require(ExecutableLocator().locate("tmux"))
+        let runner = SystemProcessRunner()
+
+        // The declaration needs a server to talk to, which is what the attach normally has.
+        try await sandbox.host.spawn(
+            SpawnRequest(
+                reference: "asd-features",
+                command: ["/bin/sh", "-c", "sleep 60"],
+                workingDirectory: "/tmp"
+            )
+        )
+
+        let declared = try await runner.run(
+            ProcessInvocation(
+                executablePath: tmux,
+                arguments: ["-L", sandbox.socket] + TmuxCLI.declareClientFeaturesArguments
+            )
+        )
+        #expect(declared.isSuccess, "tmux refused the declaration: \(declared.standardError)")
+
+        let shown = try await runner.run(
+            ProcessInvocation(
+                executablePath: tmux,
+                arguments: ["-L", sandbox.socket, "show", "-s", "terminal-features"]
+            )
+        )
+        for feature in TmuxCLI.clientTerminalFeatures {
+            #expect(
+                shown.standardOutput.contains(feature),
+                "\(feature) is missing from \(shown.standardOutput)"
+            )
+        }
+        #expect(
+            shown.standardOutput.contains("xterm*:"),
+            "the declaration replaced tmux's own defaults: \(shown.standardOutput)"
+        )
+    }
 }

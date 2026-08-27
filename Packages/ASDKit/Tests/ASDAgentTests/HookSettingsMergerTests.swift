@@ -75,6 +75,26 @@ struct HookSettingsMergerTests {
             .filter { $0[HookSettingsMerger.markerKey] as? String == HookSettingsMerger.markerValue }
     }
 
+    /// Every hook on an event, ours and the user's alike — what an orphan hides in.
+    private func allHooks(in fileSystem: MemoryFileSystem, event: String) -> [[String: Any]] {
+        let matchers = hooks(in: fileSystem)[event] as? [[String: Any]] ?? []
+        return matchers.flatMap { ($0["hooks"] as? [[String: Any]]) ?? [] }
+    }
+
+    /// What the file looks like after something rewrote it and dropped the marker it did not
+    /// know: our entry, on our path, pointing at a port that died with the app that wrote it.
+    private static func settingsWithOrphan(url: String) -> String {
+        """
+        {
+          "hooks": {
+            "SessionStart": [
+              { "hooks": [ { "type": "http", "url": "\(url)", "timeout": 5 } ] }
+            ]
+          }
+        }
+        """
+    }
+
     // MARK: - Installing
 
     @Test("a missing settings file is created with just our hooks")
@@ -366,5 +386,59 @@ struct HookSettingsMergerTests {
         let text = try #require(fileSystem.text(at: Self.path))
         #expect(text.components(separatedBy: "s3cret").count - 1 == HookEventName.allCases.count)
         #expect(!Self.endpoint.absoluteString.contains("s3cret"))
+    }
+
+    // MARK: - Entries that lost their marker
+
+    // The settings file is Claude Code's too, and rewriting it drops the `__asd` key it does not
+    // know about. Recognised by the marker alone, such an entry can never be replaced or removed
+    // again: it sits there aimed at a dead port, and every `claude` on the machine is refused a
+    // connection on every tool call. Seen in the wild, and one is added per launch.
+    @Test("an entry that lost its marker is still ours, and is replaced")
+    func orphanedEntryIsReplaced() throws {
+        let orphan = "http://127.0.0.1:49710/asd/v1/hook"
+        let (merger, fileSystem) = merger([Self.path: Self.settingsWithOrphan(url: orphan)])
+
+        try merger.install(endpoint: Self.endpoint, secret: "s3cret")
+
+        let installed = allHooks(in: fileSystem, event: "SessionStart")
+        #expect(installed.count == 1, "the orphan was left behind: \(installed)")
+        #expect(installed.first?["url"] as? String == Self.endpoint.absoluteString)
+    }
+
+    @Test("an entry that lost its marker is taken out on uninstall")
+    func orphanedEntryIsUninstalled() throws {
+        let orphan = "http://127.0.0.1:49710/asd/v1/hook"
+        let (merger, fileSystem) = merger([Self.path: Self.settingsWithOrphan(url: orphan)])
+
+        let result = try merger.uninstall()
+
+        #expect(result.didChange)
+        #expect(allHooks(in: fileSystem, event: "SessionStart").isEmpty)
+    }
+
+    // The port is the part that is ignored; the host is not. Someone else's hook is someone
+    // else's, whatever path they chose.
+    @Test("a hook on another host is not ours, whatever its path")
+    func aRemoteHookOnTheSamePathSurvives() throws {
+        let theirs = "https://example.com/asd/v1/hook"
+        let (merger, fileSystem) = merger([Self.path: Self.settingsWithOrphan(url: theirs)])
+
+        try merger.install(endpoint: Self.endpoint, secret: "s3cret")
+
+        let urls = allHooks(in: fileSystem, event: "SessionStart").compactMap { $0["url"] as? String }
+        #expect(urls.contains(theirs), "someone else's hook was removed: \(urls)")
+        #expect(urls.contains(Self.endpoint.absoluteString))
+    }
+
+    @Test("a local hook of the user's own is not ours either")
+    func aLocalHookOnAnotherPathSurvives() throws {
+        let theirs = "http://127.0.0.1:49710/their/own/hook"
+        let (merger, fileSystem) = merger([Self.path: Self.settingsWithOrphan(url: theirs)])
+
+        try merger.uninstall()
+
+        let urls = allHooks(in: fileSystem, event: "SessionStart").compactMap { $0["url"] as? String }
+        #expect(urls == [theirs])
     }
 }
