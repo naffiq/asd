@@ -216,6 +216,32 @@ exactly this reason; a project that changes colour when the app restarts is not 
 
 **SwiftTerm exports its own `Color`.** Qualify `SwiftUI.Color` in any file that imports it.
 
+**The `__asd` marker does not survive Claude Code rewriting `~/.claude/settings.json`.** That
+file is its own as much as the app's — theme, effort level, permissions — and a rewrite
+round-trips the hooks through a schema that drops the key it does not know. Matched on the marker
+alone, the entry that lost it can no longer be replaced or removed: it stays behind aimed at a
+port that died with the app, and every `claude` on the machine is refused a connection on every
+tool call, forever, one more orphan per launch. `HookSettingsMerger.isOurs` therefore also accepts
+a loopback URL on `HookReceiver.path`. That is not the port matching §13.2 forbids — the port is
+exactly what it ignores.
+
+**tmux sends only what the client's `TERM` claims to understand**, and `xterm-256color`'s
+terminfo entry claims almost nothing. Undeclared, tmux repaints without synchronized updates — so
+the view paints every partial write and the screen flickers while an agent redraws — strips the
+OSC 8 hyperlinks the agent emits, and quantises 24-bit colour. `TmuxCLI.clientTerminalFeatures`
+declares what the view actually implements, and `attachCommand` sets it in the same invocation as
+the attach, because tmux reads a client's features once when it connects. Anything added there
+has to exist in the terminal view first: a declared feature the view lacks corrupts the screen.
+
+**SwiftTerm's `keyDown` and `draw` are `public`, not `open`.** They cannot be overridden from the
+app. `ASDTerminalView` intercepts keys through `performKeyEquivalent` instead, which AppKit offers
+the view hierarchy for ⌃ and ⌘ combinations — but not for ⌥ alone, which goes straight to
+`keyDown`.
+
+**A modified delete key reaches the agent as nothing unless the terminal encodes it.** SwiftTerm's
+control table has no entry for DEL, so ⌃⌫ produced an empty sequence and deleting a word silently
+did nothing. `TerminalKeyBindings` is the one place that decides those bytes.
+
 **`Foundation.Process` deadlocks on output over a pipe buffer** (~64 KB) if you wait for exit
 before draining. `SystemProcessRunner` drains both pipes concurrently; do not reimplement this.
 
@@ -226,7 +252,8 @@ an `ObservationHandle` so they can be cancelled from `deinit`.
 
 - `~/.claude/settings.json` is merged into, never overwritten, and never touched when it fails to
   parse (spec §13.4). `HookSettingsMerger` is the only thing allowed to write it; its entries are
-  found by their `__asd` marker, never by URL, because the port changes every launch (§13.2).
+  found by their `__asd` marker or by the receiver's path, never by the port, which changes every
+  launch (§13.2).
 - The hook endpoint answers before it does anything with the event (§13.1). A slow response slows
   the *agent*, on every tool call, in every session on the machine.
 - Hooks are uninstalled when the app quits, or every `claude` on the machine talks to a dead port.

@@ -256,8 +256,43 @@ struct TmuxSessionHostTests {
         let command = host.attachCommand(reference: "asd-x")
 
         #expect(command.executablePath == Self.tmuxPath)
-        #expect(command.arguments == ["-L", "asd", "attach-session", "-t", "asd-x"])
+        #expect(
+            command.arguments == [
+                "-L", "asd",
+                "set", "-s", "terminal-features[99]",
+                "xterm-256color:sync:RGB:hyperlinks:usstyle:strikethrough",
+                ";",
+                "attach-session", "-t", "asd-x",
+            ]
+        )
         #expect(await runner.invocations.isEmpty, "attaching belongs to the terminal view")
+    }
+
+    // tmux decides what it may send from the client's TERM alone. Undeclared, it repaints without
+    // synchronization — the flicker — strips OSC 8 hyperlinks and quantises colour. The features
+    // have to be set before the client connects, so they share the invocation with the attach.
+    @Test("attaching declares what the terminal view can do, in the same invocation")
+    func attachDeclaresTerminalFeatures() async throws {
+        let (host, _) = await makeHost()
+
+        let command = host.attachCommand(reference: "asd-x")
+
+        let separator = try #require(command.arguments.firstIndex(of: ";"))
+        let declaration = Array(command.arguments[..<separator])
+        #expect(declaration.contains("set"), "argv was \(command.arguments)")
+        #expect(declaration.last?.hasPrefix("xterm-256color:") == true)
+        for feature in ["sync", "RGB", "hyperlinks"] {
+            #expect(declaration.last?.contains(feature) == true, "\(feature) was not declared")
+        }
+        #expect(Array(command.arguments[separator...]) == [";", "attach-session", "-t", "asd-x"])
+    }
+
+    // The declaration is keyed to a TERM, so the view has to report that one and not the shell's.
+    @Test("the attach command carries the TERM its feature declaration assumes")
+    func attachCarriesTerminalType() async throws {
+        let (host, _) = await makeHost()
+
+        #expect(host.attachCommand(reference: "asd-x").environment == ["TERM": "xterm-256color"])
     }
 
     @Test("kill targets exactly one session")

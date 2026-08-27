@@ -105,14 +105,18 @@ private struct TerminalRepresentable: NSViewRepresentable {
     let command: ProcessInvocation
     let onExit: (Int32?) -> Void
 
-    func makeNSView(context: Context) -> LocalProcessTerminalView {
-        let view = LocalProcessTerminalView(frame: .zero)
+    func makeNSView(context: Context) -> ASDTerminalView {
+        let view = ASDTerminalView(frame: .zero)
         view.processDelegate = context.coordinator
         // SwiftTerm takes the environment as `KEY=value` strings and replaces the whole
         // environment, so the inherited one has to be merged in explicitly.
         var environment = ProcessInfo.processInfo.environment
         environment.merge(command.environment) { _, override in override }
-        environment["TERM"] = environment["TERM"] ?? "xterm-256color"
+        // The host's `TERM` wins over the inherited one, and it has to: tmux works out what it
+        // may send — synchronized updates, hyperlinks, 24-bit colour — from the client's `TERM`
+        // alone, and the app inherits whatever shell started it, which inside tmux is a terminal
+        // that is not this one.
+        environment["TERM"] = command.environment["TERM"] ?? environment["TERM"] ?? "xterm-256color"
 
         view.startProcess(
             executable: command.executablePath,
@@ -123,11 +127,11 @@ private struct TerminalRepresentable: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: LocalProcessTerminalView, context: Context) {
+    func updateNSView(_ nsView: ASDTerminalView, context: Context) {
         context.coordinator.onExit = onExit
     }
 
-    static func dismantleNSView(_ nsView: LocalProcessTerminalView, coordinator: Coordinator) {
+    static func dismantleNSView(_ nsView: ASDTerminalView, coordinator: Coordinator) {
         // Ends the *attach*, not the agent: the tmux session keeps running without a client.
         coordinator.onExit = { _ in }
         nsView.terminate()

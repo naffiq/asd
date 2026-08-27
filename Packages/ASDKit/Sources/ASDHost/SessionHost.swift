@@ -78,6 +78,9 @@ public protocol SessionHost: Sendable {
 
     /// What a terminal view should run to show this session. Never executed by the host itself:
     /// attaching is the UI's job, keeping the PTY in the terminal and out of here.
+    ///
+    /// The invocation carries the `TERM` the view has to report, because what the host may send
+    /// down the PTY is decided from it.
     func attachCommand(reference: String) -> ProcessInvocation
 
     /// Ends the session and everything in it.

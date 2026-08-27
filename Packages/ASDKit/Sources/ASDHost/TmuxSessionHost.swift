@@ -85,10 +85,17 @@ public struct TmuxSessionHost: SessionHost {
 
     // MARK: - Attaching
 
+    /// The client's features are declared in the same invocation, before the attach, because tmux
+    /// reads them once when the client connects — see `TmuxCLI.clientTerminalFeatures` for what
+    /// each one buys. The bare `;` is tmux's command separator, and has to reach it as its own
+    /// argument.
     public func attachCommand(reference: String) -> ProcessInvocation {
         ProcessInvocation(
             executablePath: locator.locate(TmuxCLI.executableName) ?? TmuxCLI.executableName,
-            arguments: socketArguments + ["attach-session", "-t", reference]
+            arguments: socketArguments
+                + TmuxCLI.declareClientFeaturesArguments
+                + [";", "attach-session", "-t", reference],
+            environment: ["TERM": TmuxCLI.clientTerminalType]
         )
     }
 
