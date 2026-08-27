@@ -19,14 +19,9 @@ public struct SessionTally: Sendable, Equatable, Identifiable, Hashable {
 }
 
 extension SessionTally {
-    /// Most urgent first, history last.
-    ///
-    /// Spec §7 puts `waiting_input` at the top of everything for a reason: it is the one state
-    /// where an agent is stalled until a person acts, and a card is glanced at, not studied.
-    /// `ended` goes last because it is the only state nothing can be done about.
-    static let order: [SessionState] = [
-        .waitingInput, .running, .starting, .failed, .resumable, .ended,
-    ]
+    /// Most urgent first, history last — the same order everything else in the app sorts by,
+    /// so a card's chips, the All Sessions list and the board's footer agree about what matters.
+    static var order: [SessionState] { SessionState.byUrgency }
 
     /// Chips for one task's sessions. States nothing is in are left out rather than shown as
     /// zero — a row of empty counters says nothing and costs the whole width of the card.

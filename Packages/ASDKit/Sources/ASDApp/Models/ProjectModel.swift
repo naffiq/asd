@@ -32,6 +32,9 @@ public final class ProjectModel {
     /// is not the one on screen, and a message posted before that screen exists is simply lost.
     public private(set) var notePendingDelete: Note?
 
+    /// Session states per board, for the sidebar's badges. Empty without a session store.
+    public private(set) var boardSessionStates: [String: [SessionState: Int]] = [:]
+
     public private(set) var lastError: String?
     public private(set) var hasLoaded = false
     /// True once the project is gone, so the screen can close itself.
@@ -40,6 +43,9 @@ public final class ProjectModel {
     private let projects: ProjectStore
     private let notesStore: NoteStore
     private let boardsStore: BoardStore
+    /// Optional: a project is a working project without one, it just has no badges. Most of the
+    /// suite builds a model this way.
+    private let sessionsStore: SessionStore?
 
     private nonisolated let projectObservation = ObservationHandle()
     private nonisolated let boardObservation = ObservationHandle()
@@ -47,6 +53,7 @@ public final class ProjectModel {
     private nonisolated let noteObservation = ObservationHandle()
     private nonisolated let taskObservation = ObservationHandle()
     private nonisolated let membershipObservation = ObservationHandle()
+    private nonisolated let sessionObservation = ObservationHandle()
 
     /// The body the user is typing, and the note it belongs to. Held until it is flushed so a
     /// keystroke does not become a transaction.
@@ -61,12 +68,14 @@ public final class ProjectModel {
         projects: ProjectStore,
         notes: NoteStore,
         boards: BoardStore,
+        sessions: SessionStore? = nil,
         bodySaveDelay: Duration = .milliseconds(400)
     ) {
         self.project = project
         self.projects = projects
         self.notesStore = notes
         self.boardsStore = boards
+        self.sessionsStore = sessions
         self.bodySaveDelay = bodySaveDelay
     }
 
@@ -77,6 +86,7 @@ public final class ProjectModel {
         noteObservation.cancel()
         taskObservation.cancel()
         membershipObservation.cancel()
+        sessionObservation.cancel()
     }
 
     public func start() {
@@ -158,6 +168,20 @@ public final class ProjectModel {
                 }
             }
         }
+
+        if let sessionsStore {
+            sessionObservation.start {
+                Task {
+                    do {
+                        for try await counts in sessionsStore.observeStatesByBoard() {
+                            self.boardSessionStates = counts
+                        }
+                    } catch {
+                        self.lastError = String(describing: error)
+                    }
+                }
+            }
+        }
     }
 
     public func stop() {
@@ -167,7 +191,28 @@ public final class ProjectModel {
         noteObservation.cancel()
         taskObservation.cancel()
         membershipObservation.cancel()
+        sessionObservation.cancel()
     }
+
+    // MARK: - What a board in the sidebar is doing
+
+    /// The one thing worth putting beside a board's name: its most urgent state, and how many
+    /// cards are in it.
+    ///
+    /// Only the states that want something from a person qualify. A board with nine ended
+    /// sessions is not asking for anything, and a sidebar where every row carries a badge is a
+    /// sidebar with no badges — the whole value of the mark is that it is rare.
+    public func attention(onBoard boardID: String) -> (state: SessionState, count: Int)? {
+        guard let counts = boardSessionStates[boardID] else { return nil }
+        for state in SessionState.byUrgency where Self.badged.contains(state) {
+            if let count = counts[state], count > 0 { return (state, count) }
+        }
+        return nil
+    }
+
+    private static let badged: Set<SessionState> = [
+        .waitingInput, .running, .starting, .failed,
+    ]
 
     // MARK: - The project itself
 

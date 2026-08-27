@@ -38,6 +38,30 @@ public enum SessionState: String, Sendable, Codable, CaseIterable {
     public var isFinished: Bool {
         self == .ended
     }
+
+    /// How loudly this state asks for a person, lowest first.
+    ///
+    /// Not the declaration order: `starting` is early in the lifecycle and near-last in urgency.
+    /// Spec §7 puts `waitingInput` above everything because it is the one state where an agent
+    /// is stalled until somebody acts; `ended` is last because it is the only one nothing can be
+    /// done about.
+    /// `failed` sits below the live states deliberately: a dead agent is not going anywhere, and
+    /// a running one that is about to need something is the thing worth watching.
+    public var urgency: Int {
+        switch self {
+        case .waitingInput: 0
+        case .running: 1
+        case .starting: 2
+        case .failed: 3
+        case .resumable: 4
+        case .ended: 5
+        }
+    }
+
+    /// The states in urgency order. Derived from `allCases` rather than written out a second
+    /// time — a state left out of a hand-written list sorts alongside another one and quietly
+    /// stops being findable.
+    public static let byUrgency: [SessionState] = allCases.sorted { $0.urgency < $1.urgency }
 }
 
 /// Where a session came from (spec §6).

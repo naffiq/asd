@@ -29,6 +29,8 @@ public final class TaskDetailModel {
     private let settings: AppSettingsStore
     private let sessionsStore: SessionStore
     private let launcher: SessionLauncher?
+    /// Optional so the model can be built without one in tests, exactly like `launcher`.
+    private let terminator: SessionTerminator?
     private let resolver: WorkingDirectoryResolver
     private nonisolated let sessionObservation = ObservationHandle()
 
@@ -40,6 +42,7 @@ public final class TaskDetailModel {
         settings: AppSettingsStore,
         sessions: SessionStore,
         launcher: SessionLauncher? = nil,
+        terminator: SessionTerminator? = nil,
         resolver: WorkingDirectoryResolver = WorkingDirectoryResolver()
     ) {
         self.task = task
@@ -49,6 +52,7 @@ public final class TaskDetailModel {
         self.settings = settings
         self.sessionsStore = sessions
         self.launcher = launcher
+        self.terminator = terminator
         self.resolver = resolver
     }
 
@@ -146,6 +150,20 @@ public final class TaskDetailModel {
     public func attachCommand(for session: Session) -> ProcessInvocation? {
         launcher?.attachCommand(for: session)
     }
+
+    /// Stops the agent and leaves the session resumable.
+    ///
+    /// Not "end": spec §7 and the app's own vocabulary keep these apart, because a button that
+    /// reads as final is a button nobody presses. The conversation stays on disk and `Resume`
+    /// picks it straight back up.
+    public func stopAgent(_ session: Session) async {
+        guard let terminator else { return }
+        _ = await terminator.stop(session)
+    }
+
+    /// Whether stopping is offered at all. False in a model built without a terminator, so the
+    /// control is absent rather than present and inert.
+    public var canStopAgent: Bool { terminator != nil }
 
     // MARK: - The session list (spec §10)
 

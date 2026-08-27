@@ -23,6 +23,9 @@ public final class BoardModel {
     /// Session chips per task id, for the cards (spec §10). Empty when the board was built
     /// without a session store.
     public private(set) var sessionTallies: [String: [SessionTally]] = [:]
+    /// The one session each card speaks for — what it is doing, on which branch, since when.
+    /// Empty when the board was built without a session store.
+    public private(set) var sessionHighlights: [String: SessionHighlight] = [:]
     /// True once the board is gone, so the settings screen can close itself.
     public private(set) var isDeleted = false
 
@@ -97,6 +100,7 @@ public final class BoardModel {
                     do {
                         for try await sessions in sessionsStore.observeAll() {
                             self.sessionTallies = SessionTally.talliesByTask(sessions)
+                            self.sessionHighlights = SessionHighlight.byTask(sessions)
                         }
                     } catch {
                         self.lastError = String(describing: error)
@@ -128,6 +132,40 @@ public final class BoardModel {
     /// The chips for one card. A task nothing has run on has none.
     public func tallies(forTask taskID: String) -> [SessionTally] {
         sessionTallies[taskID] ?? []
+    }
+
+    /// What one card's agent is doing. Nil for a task nothing has run on.
+    public func highlight(forTask taskID: String) -> SessionHighlight? {
+        sessionHighlights[taskID]
+    }
+
+    // MARK: - What the board is doing
+
+    /// Every task on this board whose agent is stalled on a person, most recently stalled first.
+    ///
+    /// Scoped to this board's tasks on purpose: a banner on Sprint 24 that points at a card in
+    /// Bugs sends the reader somewhere they cannot see.
+    public var awaitingInput: [(task: TaskItem, highlight: SessionHighlight)] {
+        tasks
+            .compactMap { task in
+                guard let highlight = sessionHighlights[task.id],
+                      highlight.state == .waitingInput else { return nil }
+                return (task, highlight)
+            }
+            .sorted { $0.highlight.since > $1.highlight.since }
+    }
+
+    /// How many of this board's cards are in each session state — the footer's tally.
+    ///
+    /// Counts *cards*, not sessions: the footer answers "how much of this board is in flight",
+    /// and a task with four resumable sessions is still one card.
+    public var cardsByState: [SessionState: Int] {
+        var counts: [SessionState: Int] = [:]
+        for task in tasks {
+            guard let state = sessionHighlights[task.id]?.state else { continue }
+            counts[state, default: 0] += 1
+        }
+        return counts
     }
 
     public func tasks(in column: BoardColumn) -> [TaskItem] {

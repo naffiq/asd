@@ -110,6 +110,53 @@ public final class AllSessionsModel {
         session.taskId.flatMap { taskTitles[$0] }
     }
 
+    /// One group per state that has anything in it, most urgent first.
+    ///
+    /// The screen is sorted by who needs you, not by when a session started: a list ordered by
+    /// start time buries the one agent that is stalled under six that are fine. Within a group
+    /// the most recently active comes first, because that is the one still moving.
+    public var groups: [(state: SessionState, sessions: [Session])] {
+        let byState = Dictionary(grouping: filtered, by: \.state)
+        return SessionState.byUrgency.compactMap { state in
+            guard let group = byState[state], !group.isEmpty else { return nil }
+            return (state, group.sorted {
+                ($0.lastActivityAt ?? $0.startedAt) > ($1.lastActivityAt ?? $1.startedAt)
+            })
+        }
+    }
+
+    /// How long agents have been working today.
+    ///
+    /// Real elapsed time from the session records, clipped to the day — a session that started
+    /// last night contributes only the part of it that happened today, or the figure grows by
+    /// eight hours the moment somebody leaves an agent running overnight.
+    ///
+    /// `now` and `calendar` are parameters so this can be asserted on without waiting for a
+    /// clock; nothing in this app should have a test that depends on what time it is.
+    public func agentTime(
+        onDayOf now: Date = .now,
+        calendar: Calendar = .current
+    ) -> TimeInterval {
+        let startOfDay = calendar.startOfDay(for: now)
+        return sessions.reduce(into: 0) { total, session in
+            let began = max(session.startedAt, startOfDay)
+            let finished = min(session.endedAt ?? now, now)
+            total += max(0, finished.timeIntervalSince(began))
+        }
+    }
+
+    /// "2h 14m", or "14m" for anything under an hour. Never "0h 14m": the leading zero is a unit
+    /// the reader has to discard.
+    public func formattedAgentTime(
+        onDayOf now: Date = .now,
+        calendar: Calendar = .current
+    ) -> String {
+        let seconds = Int(agentTime(onDayOf: now, calendar: calendar))
+        let hours = seconds / 3_600
+        let minutes = (seconds % 3_600) / 60
+        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes)m"
+    }
+
     /// Agents running with no terminal attached to them.
     public var backgroundCount: Int {
         sessions.filter { $0.state.expectsLiveProcess }.count

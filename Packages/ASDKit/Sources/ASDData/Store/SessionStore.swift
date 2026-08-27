@@ -61,6 +61,39 @@ public struct SessionStore: Sendable {
             .values(in: database.reader)
     }
 
+    /// How many sessions each board has in each state, for the badges in the sidebar.
+    ///
+    /// One grouped query rather than a fetch per board: the sidebar redraws on every session
+    /// change, and a query per row turns a hook firing into a burst of reads.
+    ///
+    /// A session whose task sits on two boards is counted on both — a task genuinely is on both,
+    /// and the badge answers "is anything on this board waiting for me".
+    public func observeStatesByBoard() -> AsyncValueObservation<[String: [SessionState: Int]]> {
+        ValueObservation
+            .tracking { db in
+                let rows = try Row.fetchAll(db, sql: """
+                    SELECT bt.board_id AS boardId, s.state AS state, COUNT(*) AS tally
+                    FROM session s
+                    JOIN board_task bt ON bt.task_id = s.task_id
+                    GROUP BY bt.board_id, s.state
+                    """)
+                var counts: [String: [SessionState: Int]] = [:]
+                for row in rows {
+                    guard let board: String = row["boardId"],
+                          let raw: String = row["state"],
+                          let state = SessionState(rawValue: raw),
+                          let tally: Int = row["tally"]
+                    else { continue }
+                    counts[board, default: [:]][state] = tally
+                }
+                return counts
+            }
+            // GRDB re-emits identical values on any write to a tracked table, and the sidebar
+            // rebuilds every row when it does.
+            .removeDuplicates()
+            .values(in: database.reader)
+    }
+
     /// Newest first: the session someone wants is almost always the most recent one.
     private static var ordered: QueryInterfaceRequest<Session> {
         Session.order(Session.CodingKeys.startedAt.desc)

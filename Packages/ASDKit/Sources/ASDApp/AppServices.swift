@@ -133,7 +133,26 @@ public final class AppServices {
     }
 
     public func makeProjectModel(for project: Project) -> ProjectModel {
-        ProjectModel(project: project, projects: projects, notes: notes, boards: boards)
+        ProjectModel(
+            project: project,
+            projects: projects,
+            notes: notes,
+            boards: boards,
+            sessions: sessions
+        )
+    }
+
+    /// ⌘K. Scoped to a project only for its notes — tasks, boards and sessions are reachable
+    /// from anywhere, because "where was that card" is exactly the question that arises when you
+    /// are in the wrong project.
+    public func makeCommandPaletteModel(projectID: String?) -> CommandPaletteModel {
+        CommandPaletteModel(
+            boards: boards,
+            tasks: tasks,
+            notes: notes,
+            sessions: sessions,
+            projectID: projectID
+        )
     }
 
     public func makeBoardModel(for board: Board) -> BoardModel {
@@ -158,7 +177,8 @@ public final class AppServices {
             workspaces: workspaces,
             settings: settings,
             sessions: sessions,
-            launcher: makeSessionLauncher()
+            launcher: makeSessionLauncher(),
+            terminator: terminator
         )
     }
 
