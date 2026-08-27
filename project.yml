@@ -53,8 +53,17 @@ targets:
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        CODE_SIGN_IDENTITY: "-"
-        CODE_SIGN_STYLE: Automatic
+        # Ad-hoc signing ("-") gives the bundle a new cdhash on every build, and TCC identifies an
+        # app with no team by that hash. AppKit runs NSOpenPanel out of process, and WindowServer
+        # checks kTCCServiceScreenCapture against the *responsible* app before showing it — so every
+        # rebuild invalidated the grant ("Failed to match existing code requirement") and the folder
+        # picker begged for Screen Recording again. A real identity gives a designated requirement
+        # of bundle id + team, which survives rebuilds.
+        # Manual on purpose: automatic signing wants a provisioning profile, and scripts/test.sh has
+        # to build non-interactively.
+        CODE_SIGN_IDENTITY: "Developer ID Application"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: 4ADLX8UG3P
         SWIFT_STRICT_CONCURRENCY: complete
         # Feeds Localizable.xcstrings from string literals in SwiftUI views.
         SWIFT_EMIT_LOC_STRINGS: YES
