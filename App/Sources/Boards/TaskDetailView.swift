@@ -17,6 +17,9 @@ struct TaskDetailView: View {
     @State private var description: String
     @State private var overridePath: String
     @State private var isConfirmingDelete = false
+    /// Expanded by default: closed sessions are history worth reading, and the disclosure is
+    /// there for the task that has collected dozens of them.
+    @State private var showsClosedSessions = true
 
     init(
         services: AppServices,
@@ -91,8 +94,20 @@ struct TaskDetailView: View {
                 if model.sessions.isEmpty {
                     Text("No sessions yet.")
                         .foregroundStyle(.secondary)
-                } else {
-                    ForEach(model.sessions) { session in
+                } else if model.activeSessions.isEmpty {
+                    // Every session here has been ended. Saying so beats a blank space, which
+                    // reads as "the history was lost" when it is only further down.
+                    Text("Nothing running. The closed sessions are kept below.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            // Spec §10: the session list is the point of this panel. Split, because the one
+            // thing a person looks for is what they can still attach to or resume — and on a
+            // task worked on for a week that would otherwise sit under a pile of history.
+            if !model.activeSessions.isEmpty {
+                Section("Active sessions (\(model.activeSessions.count))") {
+                    ForEach(model.activeSessions) { session in
                         SessionRow(
                             session: session,
                             open: { onOpenTerminal(session) },
@@ -103,6 +118,32 @@ struct TaskDetailView: View {
                             }
                         )
                     }
+                }
+            }
+
+            if !model.closedSessions.isEmpty {
+                Section {
+                    DisclosureGroup(isExpanded: $showsClosedSessions) {
+                        ForEach(model.closedSessions) { session in
+                            SessionRow(
+                                session: session,
+                                open: { onOpenTerminal(session) },
+                                resume: {
+                                    if let resumed = await model.resume(session) {
+                                        onOpenTerminal(resumed)
+                                    }
+                                }
+                            )
+                        }
+                    } label: {
+                        Text("Closed sessions (\(model.closedSessions.count))")
+                    }
+                } footer: {
+                    // Spec §7: these are the only ones that really are over. Stopping an agent
+                    // never lands a session here.
+                    Text("Ended deliberately. Their history is kept, but they cannot be resumed.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -256,22 +297,33 @@ private struct SessionRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 SessionStateBadge(state: session.state)
+
                 if let branch = session.branch {
                     Text(branch)
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                 }
-                Text(session.startedAt, style: .relative)
+
+                timestamp
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-            }
 
-            Spacer()
+                // Spec §10: the last thing the agent said, so a closed session can be read
+                // without attaching to anything. The `SessionEnd` hook carries it.
+                if let message = session.lastMessage, !message.isEmpty {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Spec §7: a session with no process is not gone — it is resumable, and saying so
-            // here is what keeps "Stop" from feeling final.
+            // here is what keeps "Stop" from feeling final. A closed one offers neither, which
+            // is the whole difference between the two groups.
             if session.state.isAttachable {
                 Button("Attach", action: open)
                     .buttonStyle(.bordered)
@@ -283,6 +335,19 @@ private struct SessionRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    /// The time that means something for this row: when a closed session finished, and when a
+    /// live one last did anything. A closed session's start time answers nobody's question.
+    @ViewBuilder
+    private var timestamp: some View {
+        if session.state.isFinished, let endedAt = session.endedAt {
+            Text("Closed \(Text(endedAt, style: .relative)) ago")
+        } else if let lastActivityAt = session.lastActivityAt {
+            Text("Last activity \(Text(lastActivityAt, style: .relative)) ago")
+        } else {
+            Text("Started \(Text(session.startedAt, style: .relative)) ago")
+        }
     }
 }
 

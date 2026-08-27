@@ -147,6 +147,22 @@ public final class TaskDetailModel {
         launcher?.attachCommand(for: session)
     }
 
+    // MARK: - The session list (spec §10)
+
+    /// Sessions that are still open — running, waiting for the user, or resumable.
+    ///
+    /// Spec §7: a session that lost its process is `resumable`, not closed; its conversation is
+    /// still on disk and `Resume` still works. Filing those away with the history would say the
+    /// opposite, which is exactly the misreading that makes people avoid "Stop".
+    public var activeSessions: [Session] {
+        sessions.filter { !$0.state.isFinished }
+    }
+
+    /// Sessions closed deliberately with "End Session". History: nothing here can be resumed.
+    public var closedSessions: [Session] {
+        sessions.filter(\.state.isFinished)
+    }
+
     public var isEditable: Bool { !task.isReadOnly }
 
     // MARK: - Editing

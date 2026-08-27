@@ -219,6 +219,7 @@ struct TaskDetailModelTests {
         let boards: BoardStore
         let workspaces: WorkspaceStore
         let settings: AppSettingsStore
+        let sessions: SessionStore
         let board: Board
 
         @MainActor
@@ -228,6 +229,7 @@ struct TaskDetailModelTests {
             boards = BoardStore(database: database)
             workspaces = WorkspaceStore(database: database)
             settings = AppSettingsStore(database: database)
+            sessions = SessionStore(database: database)
             board = try await boards.create(title: "PROJ")
         }
 
@@ -239,7 +241,7 @@ struct TaskDetailModelTests {
                 boards: boards,
                 workspaces: workspaces,
                 settings: settings,
-                sessions: SessionStore(database: database),
+                sessions: sessions,
                 resolver: WorkingDirectoryResolver(homeDirectory: "/Users/someone")
             )
         }
@@ -247,6 +249,25 @@ struct TaskDetailModelTests {
         @MainActor
         func newTask(title: String = "Do the thing") async throws -> TaskItem {
             try await tasks.create(title: title, status: "todo", onBoard: board.id)
+        }
+
+        /// `startedAt` is what the card orders by, so every fixture gets a distinct one.
+        @MainActor
+        @discardableResult
+        func newSession(
+            for task: TaskItem,
+            state: SessionState,
+            title: String,
+            minutesAgo: Int
+        ) async throws -> Session {
+            try await sessions.create(
+                Session(
+                    taskId: task.id,
+                    title: title,
+                    state: state,
+                    startedAt: Date(timeIntervalSince1970: 1_700_000_000 - Double(minutesAgo) * 60)
+                )
+            )
         }
     }
 
@@ -390,5 +411,94 @@ struct TaskDetailModelTests {
 
         #expect(model.workingDirectory.path == "/Users/someone")
         #expect(model.workingDirectory.resolution?.warnings == [.isHomeDirectory])
+    }
+
+    // MARK: - The card's session list (spec §10)
+
+    @Test("the card splits its sessions into the ones still open and the ones closed")
+    func splitsActiveFromClosed() async throws {
+        let h = try await Harness()
+        let task = try await h.newTask()
+        try await h.newSession(for: task, state: .running, title: "live", minutesAgo: 1)
+        try await h.newSession(for: task, state: .ended, title: "history", minutesAgo: 2)
+        let model = h.model(for: task)
+
+        await model.load()
+
+        #expect(await waitFor { model.activeSessions.map(\.title) == ["live"] })
+        #expect(model.closedSessions.map(\.title) == ["history"])
+    }
+
+    // Spec §7: only "End Session" closes one. Everything else — a stopped agent, a crashed one,
+    // one the reconciler found no process for — still has its conversation on disk, so it stays
+    // with the sessions the user can act on rather than being filed away as history.
+    @Test("only an ended session counts as closed; resumable and failed ones stay active")
+    func onlyEndedIsClosed() async throws {
+        let h = try await Harness()
+        let task = try await h.newTask()
+        try await h.newSession(for: task, state: .starting, title: "starting", minutesAgo: 1)
+        try await h.newSession(for: task, state: .running, title: "running", minutesAgo: 2)
+        try await h.newSession(for: task, state: .waitingInput, title: "waiting", minutesAgo: 3)
+        try await h.newSession(for: task, state: .resumable, title: "resumable", minutesAgo: 4)
+        try await h.newSession(for: task, state: .failed, title: "failed", minutesAgo: 5)
+        try await h.newSession(for: task, state: .ended, title: "ended", minutesAgo: 6)
+        let model = h.model(for: task)
+
+        await model.load()
+
+        #expect(await waitFor { model.sessions.count == 6 })
+        #expect(model.activeSessions.map(\.title)
+            == ["starting", "running", "waiting", "resumable", "failed"])
+        #expect(model.closedSessions.map(\.title) == ["ended"])
+    }
+
+    @Test("both groups are newest first")
+    func bothGroupsAreNewestFirst() async throws {
+        let h = try await Harness()
+        let task = try await h.newTask()
+        try await h.newSession(for: task, state: .ended, title: "old closed", minutesAgo: 40)
+        try await h.newSession(for: task, state: .running, title: "old live", minutesAgo: 30)
+        try await h.newSession(for: task, state: .ended, title: "new closed", minutesAgo: 20)
+        try await h.newSession(for: task, state: .running, title: "new live", minutesAgo: 10)
+        let model = h.model(for: task)
+
+        await model.load()
+
+        #expect(await waitFor { model.sessions.count == 4 })
+        #expect(model.activeSessions.map(\.title) == ["new live", "old live"])
+        #expect(model.closedSessions.map(\.title) == ["new closed", "old closed"])
+    }
+
+    @Test("closing a session moves it across without reloading the card")
+    func closingMovesTheSessionAcross() async throws {
+        let h = try await Harness()
+        let task = try await h.newTask()
+        let session = try await h.newSession(
+            for: task, state: .running, title: "live", minutesAgo: 1
+        )
+        let model = h.model(for: task)
+        await model.load()
+        #expect(await waitFor { model.activeSessions.count == 1 })
+
+        try await h.sessions.setState(.ended, for: session.id, reason: "ended by user")
+
+        #expect(await waitFor {
+            model.activeSessions.isEmpty && model.closedSessions.map(\.title) == ["live"]
+        })
+    }
+
+    @Test("another task's sessions never appear on this card")
+    func otherTasksSessionsAreNotShown() async throws {
+        let h = try await Harness()
+        let task = try await h.newTask()
+        let other = try await h.newTask(title: "Something else")
+        try await h.newSession(for: task, state: .running, title: "mine", minutesAgo: 1)
+        try await h.newSession(for: other, state: .ended, title: "theirs", minutesAgo: 2)
+        let model = h.model(for: task)
+
+        await model.load()
+
+        #expect(await waitFor { model.activeSessions.map(\.title) == ["mine"] })
+        #expect(model.closedSessions.isEmpty)
     }
 }
