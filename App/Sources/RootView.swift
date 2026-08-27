@@ -28,6 +28,10 @@ struct RootView: View {
     /// The new-board wizard, alive only while its sheet is up.
     @State private var newBoard: NewBoardModel?
 
+    /// ⌘K, alive only while it is open. Rebuilt each time so it indexes what is there now
+    /// rather than what was there when the window opened.
+    @State private var palette: CommandPaletteModel?
+
     init(services: AppServices) {
         self.services = services
         _scope = State(initialValue: services.makeProjectScopeModel())
@@ -80,6 +84,21 @@ struct RootView: View {
                     created: adopt(newBoard:)
                 )
             }
+        }
+        .sheet(isPresented: paletteBinding) {
+            if let palette {
+                CommandPaletteView(
+                    model: palette,
+                    activate: { target in
+                        self.palette = nil
+                        activate(target)
+                    },
+                    dismiss: { self.palette = nil }
+                )
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .asdOpenCommandPalette)) { _ in
+            palette = services.makeCommandPaletteModel(projectID: scope.selectedProjectID)
         }
         .sheet(isPresented: closePromptBinding) {
             if let session = terminals.pendingClose {
@@ -168,6 +187,11 @@ struct RootView: View {
                         .tag(SidebarItem.setup)
                 }
             }
+
+            AgentStatusFooter(
+                status: services.hooks.status,
+                openSetup: { selection = .setup }
+            )
         }
         .navigationSplitViewColumnWidth(min: 220, ideal: 260)
     }
@@ -178,7 +202,7 @@ struct RootView: View {
     private func boardsSection(_ project: ProjectModel) -> some View {
         Section("Boards") {
             ForEach(project.boards) { board in
-                BoardRow(board: board)
+                BoardRow(board: board, attention: project.attention(onBoard: board.id))
                     .tag(SidebarItem.board(board.id))
                     .contextMenu {
                         Button("Board Settings…") { selection = .board(board.id) }
@@ -415,6 +439,13 @@ struct RootView: View {
         )
     }
 
+    private var paletteBinding: Binding<Bool> {
+        Binding(
+            get: { palette != nil },
+            set: { if !$0 { palette = nil } }
+        )
+    }
+
     private var newBoardBinding: Binding<Bool> {
         Binding(
             get: { newBoard != nil },
@@ -457,6 +488,49 @@ struct RootView: View {
     private func selectAfterClosing(_ id: String) {
         guard selection == .terminal(id), !terminals.isOpen(sessionID: id) else { return }
         selection = terminals.activeSessionID.map(SidebarItem.terminal) ?? .setup
+    }
+
+    /// What a palette row does. The window is the only thing that knows what "open this" means
+    /// for a tab, a board or a sheet, which is why the palette hands back a target rather than
+    /// running a closure of its own.
+    private func activate(_ target: PaletteTarget) {
+        switch target {
+        case .board(let id):
+            selection = .board(id)
+
+        case .note(let id):
+            selection = .note(id)
+
+        case .task(_, let boardID):
+            // Cards are opened by opening the board they are on and letting the inspector
+            // follow the selection — a task with no board has nowhere to be shown.
+            if let boardID { selection = .board(boardID) }
+
+        case .session(let id):
+            // The registry is stale by default (invariant §2.3), so the session is re-read
+            // rather than taken from the index the palette built when it opened.
+            Task {
+                guard let session = try? await services.sessions.session(id: id) else { return }
+                openTerminal(session)
+            }
+
+        case .command(let command):
+            run(command)
+        }
+    }
+
+    private func run(_ command: PaletteCommand) {
+        switch command {
+        case .openAllSessions: selection = .allSessions
+        case .openWorkspaces: selection = .workspaces
+        case .openJiraConnections: selection = .jiraConnections
+        case .openSetup: selection = .setup
+        case .newBoard: newBoard = services.makeNewBoardModel()
+        case .newNote:
+            Task {
+                if let note = await project?.addNote() { selection = .note(note.id) }
+            }
+        }
     }
 
     private func commit(_ pending: NamePrompt, text: String) async {
@@ -519,8 +593,8 @@ private struct AdoptedBoardsBanner: View {
             .buttonStyle(.plain)
             .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Spacing.md)
+        .padding(.vertical, Spacing.sm)
         .background(.quaternary.opacity(0.5))
     }
 }
@@ -532,10 +606,38 @@ private struct AdoptedBoardsBanner: View {
 /// context menu and in the board's own toolbar.
 private struct BoardRow: View {
     let board: Board
+    /// The most urgent thing happening on this board, if anything is. Nil is the common case
+    /// and draws nothing — the badge is only worth having because it is rare.
+    let attention: (state: SessionState, count: Int)?
 
     var body: some View {
-        Label(board.title, systemImage: board.isReadOnly ? "arrow.triangle.merge" : "square.stack")
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: Spacing.sm + 1) {
+            Label(board.title, systemImage: board.isReadOnly ? "arrow.triangle.merge" : "square.stack")
+                .lineLimit(1)
+
+            Spacer(minLength: Spacing.xs)
+
+            if let attention {
+                HStack(spacing: Spacing.xs) {
+                    Image(systemName: attention.state.symbolName)
+                        .font(.system(size: 8, weight: .bold))
+                    // The count is left off when there is only one: "! 1" is a number nobody
+                    // needed, and the symbol had already said everything.
+                    if attention.count > 1 {
+                        Text("\(attention.count)")
+                            .font(Typography.numericSmall)
+                    }
+                }
+                .foregroundStyle(attention.state.tint)
+                .help("\(attention.count) \(attention.state.displayName)")
+            } else if board.isReadOnly {
+                // Says why this board has no "+" on it before anybody goes looking for one.
+                Text("mirror")
+                    .font(Typography.numericSmall)
+                    .foregroundStyle(Palette.textQuaternary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -571,5 +673,77 @@ struct NotYetView: View {
             }
         }
         .navigationTitle(title)
+    }
+}
+
+
+/// Whether the app is hearing from agents at all.
+///
+/// Spec §13.2 and §13.4: the hooks are reinstalled on every launch because the port changes, and
+/// when that fails every session state silently stops updating — which reads as the app being
+/// broken rather than as one setting being wrong. This is the line that says which it is.
+private struct AgentStatusFooter: View {
+    let status: HookService.Status
+    let openSetup: () -> Void
+
+    var body: some View {
+        Button(action: openSetup) {
+            HStack(spacing: Spacing.sm) {
+                Circle()
+                    .fill(tint)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: tint.opacity(0.6), radius: 4)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(headline)
+                        .font(Typography.metadata)
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
+                    if let detail {
+                        Text(detail)
+                            .font(Typography.numericSmall)
+                            .foregroundStyle(Palette.textQuaternary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "gearshape")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textTertiary)
+            }
+            .padding(.horizontal, Spacing.lg)
+            .padding(.vertical, Spacing.sm + 2)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .top) { Hairline(color: Palette.hairline) }
+        .help("Open Setup")
+    }
+
+    private var tint: SwiftUI.Color {
+        switch status {
+        case .running: Palette.running
+        case .notInstalled: Palette.attention
+        case .stopped: Palette.idle
+        }
+    }
+
+    private var headline: String {
+        switch status {
+        case .running: "Claude Code · connected"
+        case .notInstalled: "Session updates are not arriving"
+        case .stopped: "Session updates are off"
+        }
+    }
+
+    private var detail: String? {
+        switch status {
+        case .running(let endpoint): endpoint.absoluteString
+        case .notInstalled(let reason): reason
+        case .stopped: nil
+        }
     }
 }

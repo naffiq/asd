@@ -16,11 +16,20 @@ struct CloseTabDialog: View {
     @State private var rememberChoice = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Close this tab?")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: Spacing.lg) {
+            VStack(alignment: .leading, spacing: Spacing.sm - 2) {
+                Text("Close this tab?")
+                    .font(Typography.panelTitle)
+                    .foregroundStyle(Palette.textPrimary)
+                // Invariant §2.1: closing a tab detaches, it does not stop anything. Said here
+                // because the two buttons below are the only place that distinction is visible.
+                Text("Closing the tab is not stopping the agent — pick which one you mean.")
+                    .font(Typography.control)
+                    .foregroundStyle(Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Spacing.sm + 2) {
                 option(
                     .background,
                     title: "Leave it running",
@@ -35,21 +44,28 @@ struct CloseTabDialog: View {
             }
 
             Toggle("Don't ask again", isOn: $rememberChoice)
+                .font(Typography.control)
+                .toggleStyle(.checkbox)
+                .tint(Palette.accent)
                 .help("The choice becomes the default for every tab. Change it in Settings.")
 
-            HStack {
+            HStack(spacing: Spacing.sm + 2) {
                 Button("Cancel", role: .cancel) {
                     Task { await close(.cancel, false) }
                 }
-                Spacer()
+                .buttonStyle(SoftButtonStyle(height: 30))
+                .keyboardShortcut(.cancelAction)
+                Spacer(minLength: 0)
                 Button(suggestion == .background ? "Leave Running" : "Stop Agent") {
                     Task { await close(suggestion, rememberChoice) }
                 }
+                .buttonStyle(PrimaryButtonStyle(height: 30))
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(width: 420)
+        .padding(Spacing.xl)
+        .frame(width: 440)
+        .background(Palette.sidebar)
     }
 
     /// Each option is a button in its own right, so the suggested one is a shortcut rather than
@@ -62,38 +78,36 @@ struct CloseTabDialog: View {
         Button {
             Task { await close(action, rememberChoice) }
         } label: {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: Spacing.sm + 2) {
                 Image(systemName: action == .background ? "moon.zzz" : "stop.circle")
-                    .foregroundStyle(action == suggestion ? Color.accentColor : .secondary)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(title).font(.body.weight(.medium))
+                    .font(.system(size: 12))
+                    .foregroundStyle(action == suggestion ? Palette.accent : Palette.textTertiary)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: Spacing.xs - 1) {
+                    HStack(spacing: Spacing.sm - 2) {
+                        Text(title)
+                            .font(Typography.controlEmphasis)
+                            .foregroundStyle(Palette.textPrimary)
                         if action == suggestion {
-                            Text("Suggested")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(.tint.opacity(0.15), in: .capsule)
+                            MetaChip("suggested", tint: Palette.accentText,
+                                     fill: Palette.statusFill(Palette.accent))
                         }
                     }
                     Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Typography.metadata)
+                        .foregroundStyle(Palette.textTertiary)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
+                Spacer(minLength: 0)
             }
-            .padding(10)
+            .padding(Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background.secondary, in: .rect(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(
-                        action == suggestion ? Color.accentColor.opacity(0.5) : .clear,
-                        lineWidth: 1
-                    )
-            }
+            .surface(
+                .card,
+                radius: .medium,
+                stroke: action == suggestion ? Palette.accent.opacity(0.5) : Palette.hairline
+            )
         }
         .buttonStyle(.plain)
     }

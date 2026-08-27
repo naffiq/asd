@@ -116,18 +116,20 @@ private struct WorkspaceRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(workspace.name).font(.body.weight(.medium))
+                    Text(workspace.name)
+                        .font(Typography.cardTitle)
+                        .foregroundStyle(Palette.textPrimary)
                     if isDefault {
                         Text("Default")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6)
+                            .font(Typography.numericSmall)
+                            .padding(.horizontal, Spacing.sm - 2)
                             .padding(.vertical, 1)
-                            .background(.tint.opacity(0.15), in: .capsule)
+                            .background(Palette.statusFill(Palette.accent), in: .capsule)
                     }
                 }
                 Text(workspace.repoPath)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .font(Typography.codeSmall)
+                    .foregroundStyle(Palette.textTertiary)
                 Text(summary)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
@@ -150,7 +152,7 @@ private struct WorkspaceRow: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Spacing.xs)
     }
 
     private var summary: String {
@@ -240,7 +242,7 @@ private struct AddWorkspaceSheet: View {
                 .keyboardShortcut(.defaultAction)
             }
             .padding()
-            .background(.bar)
+            .surface(.chrome)
         }
     }
 

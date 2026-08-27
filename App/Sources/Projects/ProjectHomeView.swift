@@ -46,19 +46,20 @@ struct ProjectHomeView: View {
                 notesSection
                 dangerSection
             }
-            .padding(28)
-            .frame(maxWidth: 720, alignment: .leading)
+            .padding(Spacing.xxl)
+            .frame(maxWidth: 760, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(.background.secondary)
+        .surface(.canvas)
         .navigationTitle(model.project.title)
         .safeAreaInset(edge: .bottom) {
             if let error = model.lastError {
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .padding(10)
+                    .font(Typography.control)
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(Spacing.md)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.red.opacity(0.12))
+                    .background(Palette.softFill(Palette.failure))
             }
         }
         .onChange(of: model.isDeleted) { _, deleted in
@@ -89,21 +90,22 @@ struct ProjectHomeView: View {
     // MARK: - Sections
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: Spacing.lg) {
             ProjectSwatch(id: model.project.id, size: 44)
-                .padding(.top, 6)
+                .padding(.top, Spacing.xs)
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
                 TextField("Project name", text: $title)
                     .textFieldStyle(.plain)
-                    .font(.largeTitle.weight(.semibold))
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(Palette.textPrimary)
                     .focused($focus, equals: .title)
                     .onSubmit { Task { await model.rename(to: title) } }
 
                 TextField("What this project is about", text: $summary, axis: .vertical)
                     .textFieldStyle(.plain)
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Palette.textTertiary)
                     .lineLimit(1...4)
                     .focused($focus, equals: .summary)
                     .onSubmit { Task { await model.setSummary(summary) } }
@@ -126,8 +128,8 @@ struct ProjectHomeView: View {
                 Spacer()
                 if model.boardsAvailableToAdd.isEmpty {
                     Text("Every board is here")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(Typography.metadata)
+                        .foregroundStyle(Palette.textQuaternary)
                 } else {
                     Menu("Add Board") {
                         ForEach(model.boardsAvailableToAdd) { board in
@@ -141,8 +143,8 @@ struct ProjectHomeView: View {
 
             if model.boards.isEmpty {
                 Text("A project gathers boards. Add one and it shows up in the sidebar under this project.")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
+                    .font(Typography.cardBody)
+                    .foregroundStyle(Palette.textTertiary)
             } else {
                 ForEach(model.boards) { board in
                     Row(
@@ -173,13 +175,13 @@ struct ProjectHomeView: View {
                         if let note = await model.addNote() { onOpenNote(note) }
                     }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(GhostButtonStyle())
             }
 
             if model.notes.isEmpty {
                 Text("Notes live under the project and nest as deep as you like.")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
+                    .font(Typography.cardBody)
+                    .foregroundStyle(Palette.textTertiary)
             } else {
                 // The tree is in the sidebar; here the useful cut is what was touched last.
                 ForEach(recentNotes, id: \.id) { note in
@@ -195,16 +197,18 @@ struct ProjectHomeView: View {
         Card {
             SectionTitle(text: "Danger Zone", count: nil)
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Spacing.hairline) {
                     Text("Delete this project")
-                        .font(.callout.weight(.medium))
+                        .font(Typography.controlEmphasis)
+                        .foregroundStyle(Palette.textPrimary)
                     Text(model.deleteExplanation)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Typography.metadata)
+                        .foregroundStyle(Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                Button("Delete…", role: .destructive) { isConfirmingDelete = true }
+                Spacer(minLength: Spacing.md)
+                Button("Delete…") { isConfirmingDelete = true }
+                    .buttonStyle(GhostButtonStyle(tint: Palette.failure))
             }
         }
     }
@@ -228,12 +232,12 @@ private struct Card<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Spacing.md) {
             content
         }
-        .padding(18)
+        .padding(Spacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12))
+        .surface(.raised, radius: .large)
     }
 }
 
@@ -242,13 +246,10 @@ private struct SectionTitle: View {
     let count: Int?
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(text)
-                .font(.headline)
+        HStack(spacing: Spacing.sm - 2) {
+            SectionHeader(text)
             if let count {
-                Text("\(count)")
-                    .font(.subheadline)
-                    .foregroundStyle(.tertiary)
+                CountBadge(count: count)
             }
         }
     }
@@ -277,23 +278,31 @@ private struct Row<Menu: View>: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 10) {
+            HStack(spacing: Spacing.sm + 2) {
                 Image(systemName: icon)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textTertiary)
+                    .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
+                        .font(Typography.cardBody)
+                        .foregroundStyle(Palette.textPrimary)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .font(Typography.metadata)
+                            .foregroundStyle(Palette.textTertiary)
+                            .lineLimit(1)
                     }
                 }
-                Spacer()
+                Spacer(minLength: Spacing.sm)
                 Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Palette.textQuaternary)
             }
-            .contentShape(Rectangle())
+            .padding(.horizontal, Spacing.md - 2)
+            .padding(.vertical, Spacing.sm)
+            .surface(.card, radius: .medium)
+            .contentShape(Radius.medium.shape)
         }
         .buttonStyle(.plain)
         .contextMenu { menu }

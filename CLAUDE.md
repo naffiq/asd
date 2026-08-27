@@ -65,6 +65,42 @@ depends on `ASDData`.
 - **SwiftTerm is declared in `project.yml`, not in `Package.swift`** — keeping AppKit out of the
   package is what keeps `swift test` under a second.
 
+## The design system
+
+`App/Sources/DesignSystem/` is the only place a size, a radius, a font or a colour is chosen. A
+numeric literal in a `.padding()`, a `cornerRadius:` or a `.system(size:)` anywhere else in
+`App/Sources` is a value that has escaped it. There were 73 of them before it existed, and 10 and
+12 both meant "card inset" — the same intent written twice, drifting apart every time one screen
+was touched and the other was not.
+
+| File | What it owns |
+|---|---|
+| `Spacing.swift` | Seven steps, base 4. Off-scale values round **down**. |
+| `Radius.swift` | `small` 6, `medium` 10, `large` 16, all `.continuous`. Three steps, no more. |
+| `Typography.swift` | Roles, named for the job. `cardTitle`, never `.system(size: 13, weight: .semibold)`. |
+| `Palette.swift` | Every colour, plus `statusFill` — **one** soft backing, not three opacities. |
+| `Surface.swift` | `.surface(_:radius:)`, `softCallout`, `Hairline`. A view names the step it sits on. |
+| `Chips.swift` | `StatusChip`, `MetaChip`, `CountBadge`, `Keycap`, `SectionHeader`. |
+| `Controls.swift` | The four button styles, `StatTile`, `SettingRow`, `SegmentedTabs`, `ProportionBar`. |
+| `Sheet.swift` | `SheetFrame` and friends. Every sheet: one column, one primary action, ⏎ confirms. |
+
+Rules that are not obvious from the files:
+
+- **One primary button per screen.** Tinted buttons belong to a status; everything else is soft.
+  Two filled blue buttons means the screen has not decided what it is for.
+- **The symbol carries the state; colour only reinforces it.** `running` and `waitingInput` are
+  green and orange, and they are the two this app can least afford to blur.
+- **Emphasis is a budget.** A card glows only when its session is live or stalled. A board where
+  every card glows says nothing.
+- **`SessionStateAppearance` is the single mapping** from a `SessionState` to a name, a symbol and
+  a colour. No view picks a status colour directly, or the board and the panels drift into
+  disagreeing about what a session is doing.
+- **Urgency order lives in `ASDCore` (`SessionState.byUrgency`)**, derived from `allCases`. A
+  state left out of a hand-written order sorts alongside another one and stops being findable.
+- The window is pinned to `.dark`. The four-step surface stack does not survive being
+  reinterpreted in light mode — two of its greys collapse and a card stops being visible against
+  its column. A light palette is a design decision, not a mechanical inversion.
+
 ## Commands
 
 ```sh
@@ -215,6 +251,18 @@ palette, a bucket, an ordering — changes on every launch. `Accent.index` hashe
 exactly this reason; a project that changes colour when the app restarts is not an identity.
 
 **SwiftTerm exports its own `Color`.** Qualify `SwiftUI.Color` in any file that imports it.
+
+**SwiftUI: `@FocusState` has to be bound to the `TextField` itself.** A `.focused($flag)` on a
+wrapper view that *contains* the field binds to nothing — the flag never becomes true, so the
+`onChange` that commits on blur never fires and the edit is silently lost. This is why
+`BoardSettingsView`'s name field is spelled out rather than using `SheetTextField`.
+
+**SwiftUI: arrow keys in a `TextField` move the caret, not your list.** A palette or a list driven
+from a search field needs `.onKeyPress(.upArrow)` / `.downArrow` returning `.handled`, or the
+selection never moves.
+
+**A static `let` holding closures is not `Sendable` under Swift 6.** `PaletteRanking`'s section
+order is an array of strings with the predicate on the enum, for exactly this reason.
 
 **`Foundation.Process` deadlocks on output over a pipe buffer** (~64 KB) if you wait for exit
 before draining. `SystemProcessRunner` drains both pipes concurrently; do not reimplement this.

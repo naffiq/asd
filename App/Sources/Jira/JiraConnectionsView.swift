@@ -96,15 +96,17 @@ private struct ConnectionRow: View {
             statusIcon
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(connection.label).font(.body.weight(.medium))
+                Text(connection.label)
+                    .font(Typography.cardTitle)
+                    .foregroundStyle(Palette.textPrimary)
                 // Spec §9: with several connections, who you are signed in as is the only quick
                 // way to tell them apart.
                 Text(connection.accountDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Typography.metadata)
+                    .foregroundStyle(Palette.textTertiary)
                 Text("^[\(boardCount) board](inflect: true)")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(Typography.numericSmall)
+                    .foregroundStyle(Palette.textQuaternary)
             }
 
             Spacer()
@@ -127,7 +129,7 @@ private struct ConnectionRow: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Spacing.xs)
     }
 
     private var statusIcon: some View {

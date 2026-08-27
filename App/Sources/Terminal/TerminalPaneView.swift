@@ -31,36 +31,40 @@ struct TerminalPaneView: View {
                 }
             }
         }
+        .surface(.sunken)
         .navigationTitle(session.displayTitle)
     }
 
+    /// The strip above the terminal. Everything on it is *about* the session; nothing on it is
+    /// read off the screen below (invariant §2.2), which is why the state comes from the record.
     private var header: some View {
-        HStack(spacing: 10) {
-            SessionStateBadge(state: session.state)
-
+        HStack(spacing: Spacing.md) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.displayTitle)
-                    .font(.callout.weight(.medium))
+                    .font(Typography.paneTitle)
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(1)
                 if let path = session.worktreePath {
                     Text(path)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .font(Typography.numericSmall)
+                        .foregroundStyle(Palette.textTertiary)
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
             }
 
-            Spacer()
+            Spacer(minLength: Spacing.sm)
 
             if let branch = session.branch {
-                Label(branch, systemImage: "arrow.triangle.branch")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                MetaChip(branch, symbol: "arrow.triangle.branch")
             }
+
+            StatusChip(state: session.state, size: .medium)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.horizontal, Spacing.lg)
+        .padding(.vertical, Spacing.sm + 2)
+        .surface(.chrome)
+        .overlay(alignment: .bottom) { Hairline(color: Palette.hairline) }
     }
 
     /// What the attach ending actually meant depends on the session, not on the exit code.
@@ -154,15 +158,4 @@ private struct TerminalRepresentable: NSViewRepresentable {
     }
 }
 
-/// A coloured dot plus the state's name. The name, symbol and colour come from
-/// `SessionState`'s appearance, which the board's chips share — see `SessionStateAppearance`.
-struct SessionStateBadge: View {
-    let state: SessionState
 
-    var body: some View {
-        Label(state.displayName, systemImage: state.symbolName)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(state.tint)
-            .labelStyle(.titleAndIcon)
-    }
-}

@@ -36,7 +36,7 @@ struct NewBoardSheet: View {
         VStack(spacing: 0) {
             header
 
-            Divider()
+            Hairline(color: Palette.hairline)
 
             Group {
                 switch model.step {
@@ -50,18 +50,19 @@ struct NewBoardSheet: View {
 
             if let error = model.lastError {
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .padding(10)
+                    .font(Typography.control)
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(Spacing.md)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.red.opacity(0.12))
+                    .background(Palette.softFill(Palette.failure))
             }
 
-            Divider()
             footer
         }
         // Matches the Jira wizard's frame: the sheet must not jump in size when the kind step
         // hands it over.
         .frame(width: 560, height: 600)
+        .background(Palette.sidebar)
         .task { await model.load() }
         // The name field is no longer the first thing on screen, so focus follows the step
         // rather than the sheet appearing.
@@ -73,16 +74,23 @@ struct NewBoardSheet: View {
     // MARK: - Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("New Board")
-                .font(.title2.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            VStack(alignment: .leading, spacing: Spacing.sm - 2) {
+                Text("New board")
+                    .font(Typography.panelTitle)
+                    .foregroundStyle(Palette.textPrimary)
+                Text("Columns can be renamed later. Cards keep their history when you move them.")
+                    .font(Typography.control)
+                    .foregroundStyle(Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.sm) {
                 ForEach(Array(NewBoardModel.Step.allCases.enumerated()), id: \.element) { index, step in
                     if index > 0 {
                         Rectangle()
-                            .fill(.quaternary)
+                            .fill(Palette.hairline)
                             .frame(height: 1)
                             .frame(maxWidth: 24)
                     }
@@ -99,7 +107,9 @@ struct NewBoardSheet: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(20)
+        .padding(.horizontal, Spacing.xl)
+        .padding(.top, Spacing.xl - 4)
+        .padding(.bottom, Spacing.lg)
     }
 
     private func chipState(for step: NewBoardModel.Step) -> StepChip.State {
@@ -112,7 +122,7 @@ struct NewBoardSheet: View {
     private var kindStep: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("What kind of board?").font(.headline)
+                SectionHeader("What kind of board?")
 
                 KindRow(
                     title: "Local board",
@@ -132,7 +142,7 @@ struct NewBoardSheet: View {
                     select: { model.select(kind: .jiraMirror) }
                 )
             }
-            .padding(20)
+            .padding(Spacing.xl)
         }
     }
 
@@ -142,7 +152,7 @@ struct NewBoardSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Name").font(.headline)
+                    SectionHeader("Name")
                     TextField("e.g. Tracker", text: Binding(
                         get: { model.title },
                         set: { model.title = $0 }
@@ -162,7 +172,7 @@ struct NewBoardSheet: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Start from").font(.headline)
+                    SectionHeader("Start from")
                     Text("Columns come from this, and you can change them on the next step.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -176,7 +186,7 @@ struct NewBoardSheet: View {
                     }
                 }
             }
-            .padding(20)
+            .padding(Spacing.xl)
         }
     }
 
@@ -206,14 +216,14 @@ struct NewBoardSheet: View {
                 Button("Add", action: addColumn)
                     .disabled(newColumnTitle.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+            .padding(.horizontal, Spacing.xl)
+            .padding(.top, Spacing.md)
 
             Text("Drag to reorder. A column's name can be changed later without moving a card.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
+                .padding(.horizontal, Spacing.xl)
+                .padding(.vertical, Spacing.sm + 2)
         }
     }
 
@@ -223,7 +233,7 @@ struct NewBoardSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Where agents open").font(.headline)
+                    SectionHeader("Where agents open")
 
                     if model.workspaces.isEmpty {
                         // Spec §5: with nothing to resolve, the launch asks. That is a working
@@ -257,7 +267,7 @@ struct NewBoardSheet: View {
 
                 summary
             }
-            .padding(20)
+            .padding(Spacing.xl)
         }
     }
 
@@ -284,7 +294,7 @@ struct NewBoardSheet: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("About to create").font(.headline)
+            SectionHeader("About to create")
             LabeledContent("Name", value: model.trimmedTitle)
             LabeledContent("Columns", value: model.columns.map(\.title).joined(separator: " · "))
             LabeledContent("Agents open in") { chosenWorkspace }
@@ -305,19 +315,30 @@ struct NewBoardSheet: View {
     // MARK: - Footer
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: Spacing.sm + 2) {
             Button("Cancel", role: .cancel, action: cancel)
+                .buttonStyle(SoftButtonStyle(height: 30))
                 .keyboardShortcut(.cancelAction)
-            Spacer()
+            Spacer(minLength: 0)
             if model.canGoBack {
                 Button("Back") { model.goBack() }
+                    .buttonStyle(GhostButtonStyle(tint: Palette.textTertiary))
             }
-            Button(model.isLastStep ? "Create Board" : "Continue", action: advance)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.canAdvance || model.isCreating)
+            Button(action: advance) {
+                HStack(spacing: Spacing.sm - 1) {
+                    Text(model.isLastStep ? "Create board" : "Continue")
+                    Keycap("\u{23CE}", onAccent: true)
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 30))
+            .keyboardShortcut(.defaultAction)
+            .disabled(!model.canAdvance || model.isCreating)
+            .opacity(model.canAdvance && !model.isCreating ? 1 : 0.45)
         }
-        .padding(16)
-        .background(.bar)
+        .padding(.horizontal, Spacing.xl)
+        .padding(.vertical, Spacing.md + 2)
+        .surface(.chrome)
+        .overlay(alignment: .top) { Hairline(color: Palette.hairline) }
     }
 
     // MARK: - Actions
@@ -356,22 +377,26 @@ private struct StepChip: View {
 
     var body: some View {
         Button(action: select) {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.sm - 2) {
                 ZStack {
                     Circle().fill(fill).frame(width: 18, height: 18)
                     if state == .done {
                         Image(systemName: "checkmark")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(SwiftUI.Color.white)
                     } else {
                         Text("\(number)")
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(state == .current ? .white : Color.secondary)
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(state == .current
+                                ? SwiftUI.Color.white
+                                : Palette.textTertiary)
                     }
                 }
                 Text(title)
-                    .font(.callout.weight(state == .current ? .semibold : .regular))
-                    .foregroundStyle(state == .upcoming ? Color.secondary : Color.primary)
+                    .font(state == .current ? Typography.controlEmphasis : Typography.control)
+                    .foregroundStyle(state == .upcoming
+                        ? Palette.textTertiary
+                        : Palette.textPrimary)
             }
         }
         .buttonStyle(.plain)
@@ -380,10 +405,10 @@ private struct StepChip: View {
         .disabled(!isReachable)
     }
 
-    private var fill: some ShapeStyle {
+    private var fill: SwiftUI.Color {
         switch state {
-        case .done, .current: AnyShapeStyle(.tint)
-        case .upcoming: AnyShapeStyle(.quaternary)
+        case .done, .current: Palette.accent
+        case .upcoming: Palette.controlFill
         }
     }
 }
@@ -399,33 +424,41 @@ private struct KindRow: View {
 
     var body: some View {
         Button(action: select) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: Spacing.md) {
                 Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? Palette.accent : Palette.textQuaternary)
+                    .padding(.top, 1)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(systemName: systemImage).foregroundStyle(.secondary)
-                        Text(title).font(.body.weight(.medium))
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    HStack(spacing: Spacing.sm - 2) {
+                        Image(systemName: systemImage)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Palette.textTertiary)
+                        Text(title)
+                            .font(Typography.controlEmphasis)
+                            .foregroundStyle(Palette.textPrimary)
                     }
                     Text(summary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Typography.metadata)
+                        .foregroundStyle(Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(10)
+            .padding(Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isSelected ? AnyShapeStyle(.tint.opacity(0.10)) : AnyShapeStyle(.clear))
+                isSelected ? Palette.accent.opacity(0.12) : Palette.card,
+                in: Radius.medium.shape
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
-            )
-            .contentShape(Rectangle())
+            .overlay {
+                Radius.medium.shape.strokeBorder(
+                    isSelected ? Palette.accent.opacity(0.5) : Palette.hairline,
+                    lineWidth: 1
+                )
+            }
+            .contentShape(Radius.medium.shape)
         }
         .buttonStyle(.plain)
     }
@@ -440,41 +473,48 @@ private struct PresetRow: View {
 
     var body: some View {
         Button(action: select) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: Spacing.md) {
                 Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? Palette.accent : Palette.textQuaternary)
+                    .padding(.top, 1)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(systemName: preset.systemImage).foregroundStyle(.secondary)
-                        Text(preset.name).font(.body.weight(.medium))
+                VStack(alignment: .leading, spacing: Spacing.sm - 2) {
+                    HStack(spacing: Spacing.sm - 2) {
+                        Image(systemName: preset.systemImage)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Palette.textTertiary)
+                        Text(preset.name)
+                            .font(Typography.controlEmphasis)
+                            .foregroundStyle(Palette.textPrimary)
                     }
                     Text(preset.summary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 4) {
+                        .font(Typography.metadata)
+                        .foregroundStyle(Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // The columns themselves, not a count: "Backlog → Ready → Review" is what
+                    // somebody is actually choosing between.
+                    FlowLayout(spacing: Spacing.xs + 1) {
                         ForEach(preset.columns) { column in
-                            Text(column.title)
-                                .font(.caption2)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.quaternary, in: .capsule)
+                            MetaChip(column.title)
                         }
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(10)
+            .padding(Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isSelected ? AnyShapeStyle(.tint.opacity(0.10)) : AnyShapeStyle(.clear))
+                isSelected ? Palette.accent.opacity(0.12) : Palette.card,
+                in: Radius.medium.shape
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
-            )
-            .contentShape(Rectangle())
+            .overlay {
+                Radius.medium.shape.strokeBorder(
+                    isSelected ? Palette.accent.opacity(0.5) : Palette.hairline,
+                    lineWidth: 1
+                )
+            }
+            .contentShape(Radius.medium.shape)
         }
         .buttonStyle(.plain)
     }
@@ -508,13 +548,15 @@ private struct DraftColumnRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Spacing.sm + 2) {
             Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.tertiary)
-                .font(.caption)
+                .font(.system(size: 10))
+                .foregroundStyle(Palette.textQuaternary)
 
             TextField("Name", text: $title)
                 .textFieldStyle(.plain)
+                .font(Typography.cardBody)
+                .foregroundStyle(Palette.textPrimary)
                 .focused($isFocused)
                 .onSubmit { rename(title) }
                 .onChange(of: isFocused) { _, focused in

@@ -61,6 +61,7 @@ struct NoteDetailView: View {
                 // carry one note's text into the next.
                 .id(note.id)
         }
+        .surface(.chrome)
         .toolbar {
             Button {
                 Task {
@@ -94,19 +95,19 @@ struct NoteDetailView: View {
             ForEach(Array(path.dropLast().enumerated()), id: \.element.id) { _, ancestor in
                 Button(ancestor.displayTitle) { onOpenNote(ancestor) }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.textTertiary)
                 Image(systemName: "chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(Palette.textQuaternary)
             }
             Text(path.last?.displayTitle ?? "")
-                .foregroundStyle(.tertiary)
-            Spacer()
+                .foregroundStyle(Palette.textQuaternary)
+            Spacer(minLength: 0)
         }
-        .font(.caption)
+        .font(Typography.metadata)
         .lineLimit(1)
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
+        .padding(.horizontal, Spacing.xl - 4)
+        .padding(.top, Spacing.md)
     }
 
     private func deleteButtonTitle(for id: String) -> String {
@@ -142,23 +143,25 @@ private struct NoteEditor: View {
         VStack(alignment: .leading, spacing: 0) {
             TextField("Title", text: $title)
                 .textFieldStyle(.plain)
-                .font(.title.weight(.semibold))
+                .font(Typography.screenTitle)
+                .foregroundStyle(Palette.textPrimary)
                 .focused($isTitleFocused)
                 .onSubmit { commitTitle() }
                 .onChange(of: isTitleFocused) { _, focused in
                     if !focused { commitTitle() }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
+                .padding(.horizontal, Spacing.xl - 4)
+                .padding(.top, Spacing.sm)
+                .padding(.bottom, Spacing.md)
 
-            Divider()
+            Hairline(color: Palette.hairline)
 
             TextEditor(text: $body_)
-                .font(.body.monospaced())
+                .font(Typography.code)
+                .foregroundStyle(Palette.textSecondary)
                 .scrollContentBackground(.hidden)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, Spacing.lg)
+                .padding(.vertical, Spacing.md)
                 // Handed to the model on every keystroke; the model coalesces them so typing
                 // does not become one transaction per character.
                 .onChange(of: body_) { _, text in
@@ -176,16 +179,17 @@ private struct NoteEditor: View {
     private var footer: some View {
         HStack {
             Text("Markdown")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-            Spacer()
+                .font(Typography.numericSmall)
+                .foregroundStyle(Palette.textQuaternary)
+            Spacer(minLength: 0)
             Text("Edited \(note.updatedAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+                .font(Typography.numericSmall)
+                .foregroundStyle(Palette.textQuaternary)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.horizontal, Spacing.xl - 4)
+        .frame(height: 28)
+        .surface(.chrome)
+        .overlay(alignment: .top) { Hairline(color: Palette.hairline) }
     }
 
     private func commitTitle() {

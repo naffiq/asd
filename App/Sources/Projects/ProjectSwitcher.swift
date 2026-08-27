@@ -38,48 +38,48 @@ struct ProjectSwitcher: View {
             Button("New Project…", action: newProject)
             Button("Project Settings…", action: openOverview)
         } label: {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: Spacing.sm + 2) {
                 // A colour swatch, not initials: the name itself is right next to it, and an
                 // abbreviation of a word you can already read is noise.
-                ProjectSwatch(id: scope.selectedProjectID ?? title, size: 20)
-                    .padding(.top, 1)
+                ProjectSwatch(id: scope.selectedProjectID ?? title, size: 22)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     // The whole name, wrapped rather than truncated. Two projects often differ
                     // only in their last word, and "Emdey Pre-Or…" tells you nothing.
                     Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.primary)
+                        .font(Typography.cardTitle)
+                        .foregroundStyle(Palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                     Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .font(Typography.numericSmall)
+                        .foregroundStyle(Palette.textTertiary)
                         .lineLimit(1)
                 }
 
-                Spacer(minLength: 4)
+                Spacer(minLength: Spacing.xs)
 
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 3)
+                    .foregroundStyle(Palette.textQuaternary)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Spacing.sm + 2)
+            .padding(.vertical, Spacing.sm)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(isHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear))
+                isHovering ? Palette.controlFillHover : Palette.controlFill,
+                in: Radius.small.shape
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .overlay { Radius.small.shape.strokeBorder(Palette.hairline, lineWidth: 1) }
+            .contentShape(Radius.small.shape)
         }
         // The chip *is* the button; the system chrome would draw a second border around it.
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .onHover { isHovering = $0 }
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.horizontal, Spacing.sm + 2)
+        .padding(.top, Spacing.sm)
+        .padding(.bottom, Spacing.sm - 2)
     }
 
     private var title: String {
@@ -109,23 +109,20 @@ struct ProjectSwatch: View {
     var size: CGFloat = 20
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
             .fill(gradient)
             .frame(width: size, height: size)
             .shadow(color: .black.opacity(0.16), radius: 1, y: 0.5)
     }
 
     private var gradient: LinearGradient {
-        let base = Self.palette[Accent.index(for: id, among: Self.palette.count)]
+        let base = Palette.projectAccents[
+            Accent.index(for: id, among: Palette.projectAccents.count)
+        ]
         return LinearGradient(
-            colors: [base.opacity(0.95), base.opacity(0.7)],
+            colors: [base, base.opacity(0.72)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
     }
-
-    /// Chosen to read clearly in both appearances.
-    private static let palette: [SwiftUI.Color] = [
-        .indigo, .teal, .orange, .pink, .purple, .green, .blue, .brown,
-    ]
 }
