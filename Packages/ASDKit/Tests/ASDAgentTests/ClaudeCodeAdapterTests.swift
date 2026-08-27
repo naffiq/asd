@@ -386,7 +386,7 @@ struct ClaudeCodeTranscriptTests {
         "a working directory maps to its project folder",
         arguments: [
             ("/Users/naffiq/dev/github/naffiq/asd", "-Users-naffiq-dev-github-naffiq-asd"),
-            ("/Users/naffiq/dev/gitlab.bcc.kz", "-Users-naffiq-dev-gitlab-bcc-kz"),
+            ("/Users/me/dev/gitlab.example.com", "-Users-me-dev-gitlab-example-com"),
             ("/Users/me/dev/a/.claude/b", "-Users-me-dev-a--claude-b"),
         ]
     )
