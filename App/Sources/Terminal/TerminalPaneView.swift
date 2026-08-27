@@ -154,48 +154,15 @@ private struct TerminalRepresentable: NSViewRepresentable {
     }
 }
 
-/// A coloured dot plus the state's name. The colours are the ones spec §7 leans on: something
-/// waiting for a person has to stand out from something merely running.
+/// A coloured dot plus the state's name. The name, symbol and colour come from
+/// `SessionState`'s appearance, which the board's chips share — see `SessionStateAppearance`.
 struct SessionStateBadge: View {
     let state: SessionState
 
     var body: some View {
-        Label(title, systemImage: symbol)
+        Label(state.displayName, systemImage: state.symbolName)
             .font(.caption.weight(.medium))
-            .foregroundStyle(tint)
+            .foregroundStyle(state.tint)
             .labelStyle(.titleAndIcon)
-    }
-
-    private var title: String {
-        switch state {
-        case .starting: "Starting"
-        case .running: "Running"
-        case .waitingInput: "Waiting for you"
-        case .resumable: "Resumable"
-        case .ended: "Ended"
-        case .failed: "Failed"
-        }
-    }
-
-    private var symbol: String {
-        switch state {
-        case .starting: "circle.dotted"
-        case .running: "play.circle.fill"
-        case .waitingInput: "exclamationmark.bubble.fill"
-        case .resumable: "pause.circle"
-        case .ended: "checkmark.circle"
-        case .failed: "xmark.octagon.fill"
-        }
-    }
-
-    private var tint: SwiftUI.Color {
-        switch state {
-        case .starting: .secondary
-        case .running: .green
-        case .waitingInput: .orange
-        case .resumable: .blue
-        case .ended: .secondary
-        case .failed: .red
-        }
     }
 }

@@ -137,7 +137,13 @@ public final class AppServices {
     }
 
     public func makeBoardModel(for board: Board) -> BoardModel {
-        BoardModel(board: board, tasks: tasks, boards: boards, workspaces: workspaces)
+        BoardModel(
+            board: board,
+            tasks: tasks,
+            boards: boards,
+            workspaces: workspaces,
+            sessions: sessions
+        )
     }
 
     public func makeWorkspaceListModel() -> WorkspaceListModel {

@@ -20,26 +20,33 @@ public final class BoardModel {
 
     /// Workspaces available as this board's default, for the settings screen.
     public private(set) var workspaces: [Workspace] = []
+    /// Session chips per task id, for the cards (spec §10). Empty when the board was built
+    /// without a session store.
+    public private(set) var sessionTallies: [String: [SessionTally]] = [:]
     /// True once the board is gone, so the settings screen can close itself.
     public private(set) var isDeleted = false
 
     private let tasksStore: TaskStore
     private let boardsStore: BoardStore
     private let workspacesStore: WorkspaceStore
+    private let sessionsStore: SessionStore?
     private nonisolated let taskObservation = ObservationHandle()
     private nonisolated let boardObservation = ObservationHandle()
     private nonisolated let workspaceObservation = ObservationHandle()
+    private nonisolated let sessionObservation = ObservationHandle()
 
     public init(
         board: Board,
         tasks: TaskStore,
         boards: BoardStore,
-        workspaces: WorkspaceStore
+        workspaces: WorkspaceStore,
+        sessions: SessionStore? = nil
     ) {
         self.board = board
         self.tasksStore = tasks
         self.boardsStore = boards
         self.workspacesStore = workspaces
+        self.sessionsStore = sessions
         self.columns = board.effectiveColumns
     }
 
@@ -47,6 +54,7 @@ public final class BoardModel {
         taskObservation.cancel()
         boardObservation.cancel()
         workspaceObservation.cancel()
+        sessionObservation.cancel()
     }
 
     public func start() {
@@ -81,6 +89,22 @@ public final class BoardModel {
             }
         }
 
+        // Every session, not just this board's: the join would cost a query per card, and one
+        // machine's session table is small. `talliesByTask` keys them so a card is a lookup.
+        if let sessionsStore {
+            sessionObservation.start {
+                Task {
+                    do {
+                        for try await sessions in sessionsStore.observeAll() {
+                            self.sessionTallies = SessionTally.talliesByTask(sessions)
+                        }
+                    } catch {
+                        self.lastError = String(describing: error)
+                    }
+                }
+            }
+        }
+
         workspaceObservation.start { [workspacesStore] in
             Task {
                 do {
@@ -98,6 +122,12 @@ public final class BoardModel {
         taskObservation.cancel()
         boardObservation.cancel()
         workspaceObservation.cancel()
+        sessionObservation.cancel()
+    }
+
+    /// The chips for one card. A task nothing has run on has none.
+    public func tallies(forTask taskID: String) -> [SessionTally] {
+        sessionTallies[taskID] ?? []
     }
 
     public func tasks(in column: BoardColumn) -> [TaskItem] {

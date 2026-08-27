@@ -54,7 +54,8 @@ struct BoardView: View {
                         },
                         commitDraft: { await addTask(to: column) },
                         cancelDraft: { composingIn = nil },
-                        drop: { taskID, index in await move(taskID, to: column, at: index) }
+                        drop: { taskID, index in await move(taskID, to: column, at: index) },
+                        tallies: { model.tallies(forTask: $0) }
                     )
                 }
             }
@@ -190,6 +191,8 @@ private struct ColumnView: View {
     let commitDraft: () async -> Void
     let cancelDraft: () -> Void
     let drop: (String, Int) async -> Void
+    /// The session chips for one card, looked up rather than filtered per card.
+    let tallies: (String) -> [SessionTally]
 
     @FocusState private var isDraftFocused: Bool
     @FocusState private var isTitleFocused: Bool
@@ -207,7 +210,11 @@ private struct ColumnView: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 8) {
                     ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
-                        TaskCardView(task: task, isSelected: selectedTask?.id == task.id)
+                        TaskCardView(
+                            task: task,
+                            isSelected: selectedTask?.id == task.id,
+                            sessions: tallies(task.id)
+                        )
                             .onTapGesture { selectedTask = task }
                             .draggable(task.id)
                             // Dropping onto a card inserts before it; dropping on the column
